@@ -1121,7 +1121,10 @@ for (const sup of SUPERVISORS) {
 const val = (d.assignmentById && d.assignmentById[sup.id]) || d.assignment[sup.name];
 if (val) dayPlan[sup.id] = normalizeInstituteName(val);
 }
-if (Object.keys(dayPlan).length > 0) remotePlan[d.dateVersion === PLAN_DATE_VERSION ? d.date : shiftIsoDay(d.date, 1)] = dayPlan;
+if (Object.keys(dayPlan).length > 0) {
+  const finalDate = d.dateVersion === PLAN_DATE_VERSION ? d.date : shiftIsoDay(d.date, 1);
+  const prefix = currentYear + '-' + String(currentMonth).padStart(2, '0') + '-';
+  if (finalDate.startsWith(prefix)) remotePlan[finalDate] = dayPlan;
 }
 if (hasLocalData) {
 console.log('Local data exists. Overriding remote fetch to prevent data loss.');
@@ -1327,14 +1330,15 @@ container.appendChild(table);
 updateQuickStats();
 }
 function countInstituteVisits(supervisorId, excludeDay) {
-if (!isFeatureOn('visitCounts')) return {};
-const counts = {};
-Object.entries(currentPlan).forEach(([d, dayPlan]) => {
-if (d === excludeDay) return;
-const val = dayPlan[supervisorId];
-if (val && !isLeave(val)) counts[val] = (counts[val] || 0) + 1;
-});
-return counts;
+  if (!isFeatureOn('visitCounts')) return {};
+  const counts = {};
+  const prefix = currentYear + '-' + String(currentMonth).padStart(2, '0') + '-';
+  Object.entries(currentPlan).forEach(([d, dayPlan]) => {
+    if (d === excludeDay || !d.startsWith(prefix)) return;
+    const val = dayPlan[supervisorId];
+    if (val && !isLeave(val)) counts[val] = (counts[val] || 0) + 1;
+  });
+  return counts;
 }
 function buildSelect(day, supervisorId) {
 const select = document.createElement('select');
