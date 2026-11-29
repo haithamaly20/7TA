@@ -639,6 +639,16 @@ option.visited-before { color:#e65100; }
 </div>
 <p id="lastSyncInfo" style="color:#666; font-size:12px; margin-top:10px;"></p>
 </div>
+<div class="pwa-box" style="margin-bottom:20px;text-align:center;">
+<h3><span class="ui-icon" data-icon="upload"></span> النسخ الاحتياطي على Google Drive (JSON)</h3>
+<p style="color:#667085;font-size:13px;margin-bottom:12px;">تُحفظ نسخة كاملة تلقائياً مع كل رفع ناجح للخطة.</p>
+<div id="driveBkStatus" style="margin-bottom:12px;font-size:13px;"></div>
+<div style="display:flex;gap:10px;justify-content:center;flex-wrap:wrap;">
+<button class="btn btn-success" onclick="DriveBackup.manual()"><span class="ui-icon" data-icon="upload"></span> حفظ نسخة الآن</button>
+<button class="btn btn-primary" onclick="DriveBackup.showRemoteList()"><span class="ui-icon" data-icon="download"></span> عرض النسخ واستعادة</button>
+</div>
+<div id="driveRemoteList" style="margin-top:12px;text-align:right;"></div>
+</div>
 <div class="pwa-box feature-box">
   <h3><span class="ui-icon" data-icon="settings" aria-hidden="true"></span> الإضافات والخواص</h3>
   <p style="color:#667085;font-size:13px;margin-bottom:12px;">فعّل أو ألغِ أي خاصية. يُحفظ الاختيار تلقائياً على هذا الجهاز.</p>
@@ -1096,6 +1106,7 @@ setSyncIndicator('syncing');
 await pushSupervisorsToSheets();
 await bulkSyncType('plans', buildPlanRowsForSheets());
 setSyncIndicator('ok');
+DriveBackup.push('auto');   // نسخة JSON على Drive
 const now = new Date().toISOString();
 localStorage.setItem('dabaa_plan_last_push_' + currentYear + '_' + currentMonth, now);
 updateSyncStatus();
@@ -3668,6 +3679,115 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
 
   render();
 })();
+</script>
+<script>
+const DriveBackup = (function () {
+  'use strict';
+  const HK = 'dabaa_drive_backup_history_v1';
+  const BACKUP_KEYS = [
+    'supervisors_overrides', 'dabaa_institutes_overrides_v2', 'dabaa_general_supervisor_order_v1',
+    'dabaa_monthly_archive', 'hafez_state_v2', 'dabaa_feature_flags_v1', 'dabaa_plan_date_version'
+  ];
+  let busy = false;
+
+  const pad = n => String(n).padStart(2, '0');
+  function stamp() {
+    const d = new Date();
+    return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) + '_' + pad(d.getHours()) + '-' + pad(d.getMinutes()) + '-' + pad(d.getSeconds());
+  }
+  function readHistory() { try { return JSON.parse(localStorage.getItem(HK) || '[]'); } catch (e) { return []; } }
+  function addHistory(item) {
+    const a = readHistory().filter(x => x.fileName !== item.fileName);
+    a.unshift(item);
+    try { localStorage.setItem(HK, JSON.stringify(a.slice(0, 20))); } catch (e) {}
+  }
+
+  function buildSnapshot() {
+    const items = {};
+    Object.keys(localStorage).forEach(k => { if (/^plan_\d{4}_\d{1,2}$/.test(k)) items[k] = localStorage.getItem(k); });
+    BACKUP_KEYS.forEach(k => { const v = localStorage.getItem(k); if (v !== null) items[k] = v; });
+    return { app: 'dabaa-supervisors-plan', format: 1, createdAt: new Date().toISOString(), month: currentMonth, year: currentYear, items };
+  }
+
+  async function push(reason) {
+    if (busy || location.protocol === 'file:' || !navigator.onLine) return false;
+    busy = true;
+    try {
+      const fileName = 'dabaa_plan_' + stamp() + '.json';
+      const resp = await fetch(SHEETS_API_URL, {
+        method: 'POST',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify({ action: 'driveBackup', fileName, data: buildSnapshot(), reason: reason || 'auto' })
+      });
+      const j = JSON.parse(await resp.text());
+      if (!j.ok) throw new Error(j.error || 'فشل الحفظ');
+      addHistory({ fileName, fileId: j.fileId, createdAt: new Date().toISOString() });
+      renderStatus();
+      return true;
+    } catch (e) {
+      console.warn('DriveBackup.push:', e.message);
+      return false;
+    } finally { busy = false; }
+  }
+
+  async function manual() {
+    showLoading('جاري الحفظ على Google Drive...');
+    const ok = await push('manual');
+    hideLoading();
+    alert(ok ? 'تم حفظ نسخة JSON على Drive' : 'تعذر الحفظ على Drive، تحقق من الاتصال والنشر.');
+  }
+
+  async function listRemote() {
+    const r = await fetch(SHEETS_API_URL + '?action=driveList');
+    const j = await r.json();
+    if (!j.ok) throw new Error(j.error || 'تعذر جلب القائمة');
+    return j.files;
+  }
+
+  async function restore(fileId) {
+    if (!confirm('سيتم استبدال بيانات هذا الجهاز بالنسخة المختارة. المتابعة؟')) return;
+    showLoading('جاري الاستعادة من Drive...');
+    try {
+      const r = await fetch(SHEETS_API_URL + '?action=driveRead&fileId=' + encodeURIComponent(fileId));
+      const j = await r.json();
+      if (!j.ok) throw new Error(j.error || 'تعذر قراءة الملف');
+      const snap = JSON.parse(j.content);
+      if (!snap || snap.app !== 'dabaa-supervisors-plan' || !snap.items) throw new Error('ملف غير صالح');
+      // نسخة أمان محلية قبل الاستبدال
+      try { localStorage.setItem('dabaa_pre_restore_backup', JSON.stringify(buildSnapshot())); } catch (e) {}
+      Object.keys(localStorage).forEach(k => { if (/^plan_\d{4}_\d{1,2}$/.test(k)) localStorage.removeItem(k); });
+      Object.entries(snap.items).forEach(([k, v]) => localStorage.setItem(k, v));
+      hideLoading();
+      alert('تمت الاستعادة بنجاح، سيُعاد تحميل الصفحة.');
+      location.reload();
+    } catch (e) { hideLoading(); alert('فشلت الاستعادة: ' + e.message); }
+  }
+
+  async function showRemoteList() {
+    const box = document.getElementById('driveRemoteList');
+    if (!box) return;
+    box.textContent = 'جاري التحميل...';
+    try {
+      const files = await listRemote();
+      box.innerHTML = files.length ? files.map(f =>
+        '<div style="display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-top:1px solid #e4eaf1;font-size:12px">' +
+        '<span dir="ltr">' + f.name + '</span>' +
+        '<button class="btn btn-primary" style="padding:6px 12px" onclick="DriveBackup.restore(\'' + f.id + '\')">استعادة</button></div>').join('')
+        : 'لا توجد نسخ على Drive بعد.';
+    } catch (e) { box.textContent = 'تعذر الجلب: ' + e.message; }
+  }
+
+  function renderStatus() {
+    const el = document.getElementById('driveBkStatus');
+    if (!el) return;
+    const h = readHistory()[0];
+    el.innerHTML = h ? 'آخر نسخة: <b>' + new Date(h.createdAt).toLocaleString('ar-EG') + '</b><br><span dir="ltr" style="font-size:11px;color:#667085">' + h.fileName + '</span>'
+                     : 'لا توجد نسخة محفوظة بعد';
+  }
+
+  return { push, manual, restore, showRemoteList, renderStatus };
+})();
+document.addEventListener('DOMContentLoaded', () => DriveBackup.renderStatus());
 </script>
 
 </body>
