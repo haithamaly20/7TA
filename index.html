@@ -989,8 +989,25 @@ return blockedList;
 }
 let currentPlan = {};
 let todayDate = new Date();
-let currentMonth = todayDate.getMonth() + 1;
-let currentYear = todayDate.getFullYear();
+// آخر شهر/سنة نشطة — تُحفظ عند كل تغيير حتى تفتح الصفحة عليها بدل شهر اليوم
+const LAST_ACTIVE_KEY = 'dabaa_last_active_month_v1';
+function loadLastActiveMonth() {
+try {
+const raw = localStorage.getItem(LAST_ACTIVE_KEY);
+if (!raw) return null;
+const o = JSON.parse(raw);
+if (o && typeof o.month === 'number' && typeof o.year === 'number') return o;
+} catch(e) {}
+return null;
+}
+function saveLastActiveMonth() {
+try {
+localStorage.setItem(LAST_ACTIVE_KEY, JSON.stringify({ month: currentMonth, year: currentYear }));
+} catch(e) {}
+}
+const _lastActive = loadLastActiveMonth();
+let currentMonth = _lastActive ? _lastActive.month : (todayDate.getMonth() + 1);
+let currentYear = _lastActive ? _lastActive.year : todayDate.getFullYear();
 function loadSupervisorsOverrides() {
 const stored = localStorage.getItem(SUPERVISORS_OVERRIDES_KEY);
 if (!stored) return;
@@ -1065,6 +1082,7 @@ autoFetchPlan();
 function onMonthYearChange() {
 currentMonth = parseInt(document.getElementById('monthSelect').value);
 currentYear = parseInt(document.getElementById('yearSelect').value);
+saveLastActiveMonth();   // حفظ آخر شهر نشط
 loadPlan(); renderTable(); updateTitle();
 updateSyncStatus();
 try { ArchiveUI.updateBadge(); } catch(e) {}
@@ -1104,7 +1122,8 @@ if (!navigator.onLine) { setSyncIndicator('offline'); return; }
 try {
 setSyncIndicator('syncing');
 await pushSupervisorsToSheets();
-await bulkSyncType('plans', buildPlanRowsForSheets());
+// استخدام upsert لكل يوم بدلاً من bulkSync حتى لا تُمحى خطط الأشهر الأخرى من الشبكة
+await upsertPlanRows_(buildPlanRowsForSheets());
 setSyncIndicator('ok');
 DriveBackup.push('auto');   // نسخة JSON على Drive
 const now = new Date().toISOString();
@@ -1112,27 +1131,47 @@ localStorage.setItem('dabaa_plan_last_push_' + currentYear + '_' + currentMonth,
 updateSyncStatus();
 } catch(e) { setSyncIndicator('error'); console.warn('pushPlanToSheets error:', e.message); }
 }
+// رفع أيام الشهر الحالي عبر update (upsert) لكل يوم — لا يمسح خطط الأشهر الأخرى
+async function upsertPlanRows_(records) {
+if (!records || records.length === 0) return;
+// إرسال دفعة واحدة عبر action=bulk_upsert
+const body = JSON.stringify({ action: 'bulk_upsert', records: records });
+const resp = await fetch(SHEETS_API_URL, {
+method: 'POST',
+headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+body: body
+});
+if (!resp.ok) throw new Error('HTTP ' + resp.status + ' عند رفع الخطط');
+const json = await resp.json();
+if (!json.ok) throw new Error(json.error || 'خطأ غير محدد');
+return json.data;
+}
 async function fetchPlanFromSheets() {
 if (!navigator.onLine) { setSyncIndicator('offline'); return; }
 const localData = localStorage.getItem(getStorageKey());
 const hasLocalData = localData && Object.keys(JSON.parse(localData)).length > 0;
 try {
 setSyncIndicator('syncing');
-const resp = await fetch(SHEETS_API_URL + '?action=read&type=plans&month=' + encodeURIComponent(MONTHS_AR[currentMonth - 1]) + '&year=' + currentYear, { method: 'GET' });
+const resp = await fetch(SHEETS_API_URL + '?action=read', { method: 'GET' });
 if (!resp.ok) throw new Error('HTTP ' + resp.status);
 const json = await resp.json();
 const records = json.records || json.data || json.plans || [];
 if (!Array.isArray(records) || records.length === 0) { setSyncIndicator('ok'); return; }
+// فلترة السجلات لتشمل فقط خطط الشهر الحالي
+const monthPrefix = currentYear + '-' + String(currentMonth).padStart(2, '0');
 const remotePlan = {};
 for (const rec of records) {
 const d = rec.data || rec;
 if (!d.date || !d.assignment) continue;
+// تطبيع التاريخ ثم التحقق من أنه ضمن الشهر الحالي
+const normDate = d.dateVersion === PLAN_DATE_VERSION ? d.date : shiftIsoDay(d.date, 1);
+if (!normDate || !normDate.startsWith(monthPrefix)) continue;
 const dayPlan = {};
 for (const sup of SUPERVISORS) {
 const val = (d.assignmentById && d.assignmentById[sup.id]) || d.assignment[sup.name];
 if (val) dayPlan[sup.id] = normalizeInstituteName(val);
 }
-if (Object.keys(dayPlan).length > 0) remotePlan[d.dateVersion === PLAN_DATE_VERSION ? d.date : shiftIsoDay(d.date, 1)] = dayPlan;
+if (Object.keys(dayPlan).length > 0) remotePlan[normDate] = dayPlan;
 }
 if (hasLocalData) {
 console.log('Local data exists. Overriding remote fetch to prevent data loss.');
@@ -1494,6 +1533,7 @@ Object.entries(buckets).forEach(([bk, bp]) => {
   localStorage.setItem(bk, JSON.stringify(Object.assign(existing, bp)));
 });
 currentMonth = data.month; currentYear = data.year;
+saveLastActiveMonth();
 loadPlan();
 document.getElementById('monthSelect').value = currentMonth;
 document.getElementById('yearSelect').value = currentYear;
@@ -2684,6 +2724,7 @@ try {
 const snap = rec.data;
 currentMonth = rec.month;
 currentYear = rec.year;
+saveLastActiveMonth();   // حفظ آخر شهر نشط
 currentPlan = _deepClone(snap.plan || {});
 normalizePlanInstitutes(currentPlan);
 if (snap.supervisorOverrides) {
