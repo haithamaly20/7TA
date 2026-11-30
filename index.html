@@ -619,6 +619,7 @@ option.visited-before { color:#e65100; }
 <button id="btnImport" class="btn btn-primary" onclick="importPlan()"><span class="ui-icon" data-icon="upload" aria-hidden="true"></span> استيراد</button>
 <button class="btn btn-warning" onclick="openReorderModal()"><span class="ui-icon" data-icon="edit" aria-hidden="true"></span> ترتيب الموجهين</button>
 <button class="btn btn-test" onclick="runPrintTest()"><span class="ui-icon" data-icon="check" aria-hidden="true"></span> اختبار الطباعة</button>
+<button class="btn btn-primary" onclick="runFullTest()"><span class="ui-icon" data-icon="flask" aria-hidden="true"></span> اختبار شامل</button>
 <button class="btn btn-success" onclick="pushPlanToSheets()"><span class="ui-icon" data-icon="upload" aria-hidden="true"></span> مزامنة ورفع للشبكة</button>
 </div>
 </div>
@@ -626,6 +627,7 @@ option.visited-before { color:#e65100; }
 <div class="pwa-box" id="printLockBox" style="margin-bottom:20px;text-align:center;">
 <h3><span class="ui-icon" data-icon="printer" aria-hidden="true"></span> حماية إعدادات الطباعة</h3>
 <div id="printLockStatus" style="font-size:13px;line-height:2;"></div>
+<button class="btn btn-primary" style="margin-top:10px;margin-inline-end:8px;" onclick="runFullTest()"><span class="ui-icon" data-icon="flask" aria-hidden="true"></span> اختبار شامل</button>
 <button class="btn btn-test" style="margin-top:10px;" onclick="runPrintTest()"><span class="ui-icon" data-icon="check" aria-hidden="true"></span> اختبار الطباعة</button>
 </div>
 <div class="pwa-box" style="margin-bottom:20px; text-align:center;">
@@ -3829,6 +3831,370 @@ const DriveBackup = (function () {
   return { push, manual, restore, showRemoteList, renderStatus };
 })();
 document.addEventListener('DOMContentLoaded', () => DriveBackup.renderStatus());
+</script>
+
+<!-- FULL_TEST_V1 -->
+<style>
+#fullTestModal .ft-box{max-width:640px}
+.ft-sum{border-radius:14px;padding:14px;text-align:center;font-weight:bold;margin-bottom:14px;border:1px solid;line-height:1.8}
+.ft-sum small{display:block;font-weight:normal;font-size:12px;opacity:.85}
+.ft-good{background:#e8f5e9;color:#2e7d32;border-color:#66bb6a}
+.ft-warn{background:#fff8e1;color:#e65100;border-color:#ffa726}
+.ft-bad{background:#ffebee;color:#c62828;border-color:#ef5350}
+.ft-group{font-weight:bold;color:#2c5f8d;margin:14px 0 6px;font-size:14px;border-bottom:2px solid #dbe7f5;padding-bottom:3px}
+.ft-row{display:flex;gap:8px;align-items:flex-start;padding:6px 4px;border-bottom:1px solid #eef1f5;font-size:13px;line-height:1.6}
+.ft-mark{flex-shrink:0;width:20px;height:20px;border-radius:50%;color:#fff;font-size:12px;display:flex;align-items:center;justify-content:center;font-weight:bold;margin-top:2px}
+.ft-row.ok .ft-mark{background:#27ae60}
+.ft-row.fail .ft-mark{background:#e53935}
+.ft-row.warn .ft-mark{background:#f39c12}
+.ft-row.info .ft-mark{background:#90a4ae}
+.ft-detail{color:#777;font-size:12px;word-break:break-word}
+@media print{#fullTestModal{display:none !important}}
+</style>
+<script>
+(function () {
+  'use strict';
+  var errLog = [];
+  window.addEventListener('error', function (e) { errLog.push(e.message || 'خطأ غير معروف'); });
+  window.addEventListener('unhandledrejection', function (e) { errLog.push('Promise: ' + ((e.reason && e.reason.message) || e.reason)); });
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function g(id) { return document.getElementById(id); }
+  var running = false, lastReport = '';
+
+  function closeModal() { var m = g('fullTestModal'); if (m) m.style.display = 'none'; }
+
+  function copyReport() {
+    var done = function () {
+      var b = g('ftCopy'); if (!b) return;
+      var o = b.textContent; b.textContent = 'تم النسخ';
+      setTimeout(function () { b.textContent = o; }, 1500);
+    };
+    var fallback = function () {
+      var ta = document.createElement('textarea');
+      ta.value = lastReport; ta.style.cssText = 'position:fixed;opacity:0';
+      document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); done(); } catch (e) { alert(lastReport); }
+      ta.remove();
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(lastReport).then(done, fallback);
+    else fallback();
+  }
+
+  function ensureModal() {
+    var m = g('fullTestModal');
+    if (m) return m;
+    m = document.createElement('div');
+    m.id = 'fullTestModal'; m.className = 'modal';
+    m.innerHTML = '<div class="modal-content ft-box"><h3>نتيجة الاختبار الشامل</h3><div id="ftBody"></div>' +
+      '<div class="modal-actions"><button class="btn btn-primary" id="ftCopy">نسخ التقرير</button>' +
+      '<button class="btn btn-secondary" id="ftClose">إغلاق</button></div></div>';
+    document.body.appendChild(m);
+    m.addEventListener('click', function (e) { if (e.target === m) closeModal(); });
+    g('ftClose').onclick = closeModal;
+    g('ftCopy').onclick = copyReport;
+    document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeModal(); });
+    return m;
+  }
+
+  function showReport(res, ms) {
+    var scored = res.filter(function (r) { return r.level !== 'info'; });
+    var passed = scored.filter(function (r) { return r.ok; }).length;
+    var crit = scored.filter(function (r) { return !r.ok && r.level === 'critical'; }).length;
+    var warn = scored.filter(function (r) { return !r.ok && r.level === 'warn'; }).length;
+    var cls = crit ? 'ft-bad' : warn ? 'ft-warn' : 'ft-good';
+    var title = crit ? 'يوجد ' + crit + ' مشكلة حرجة' : warn ? 'يوجد ' + warn + ' تحذير' : 'كل شيء سليم';
+
+    var html = '<div class="ft-sum ' + cls + '">' + title +
+      '<small>نجح ' + passed + ' من ' + scored.length + ' فحصاً — المدة ' + (ms / 1000).toFixed(1) + ' ث</small></div>';
+    var report = ['تقرير الاختبار الشامل — ' + new Date().toLocaleString('ar-EG'),
+      'الشهر: ' + MONTHS_AR[currentMonth - 1] + ' ' + currentYear,
+      'النتيجة: ' + passed + '/' + scored.length + ' — حرج: ' + crit + ' — تحذيرات: ' + warn, ''];
+
+    var groups = [];
+    res.forEach(function (r) { if (groups.indexOf(r.group) < 0) groups.push(r.group); });
+    groups.forEach(function (gr) {
+      html += '<div class="ft-group">' + esc(gr) + '</div>';
+      report.push('== ' + gr + ' ==');
+      res.filter(function (r) { return r.group === gr; }).forEach(function (r) {
+        var rc = r.level === 'info' ? 'info' : r.ok ? 'ok' : r.level === 'critical' ? 'fail' : 'warn';
+        var mark = { info: 'i', ok: '✓', fail: '✗', warn: '!' }[rc];
+        html += '<div class="ft-row ' + rc + '"><span class="ft-mark">' + mark + '</span><div><div>' + esc(r.name) + '</div>' +
+          (r.detail ? '<div class="ft-detail">' + esc(r.detail) + '</div>' : '') + '</div></div>';
+        report.push('[' + { info: 'INFO', ok: 'OK', fail: 'FAIL', warn: 'WARN' }[rc] + '] ' + r.name + (r.detail ? ' -> ' + r.detail : ''));
+      });
+    });
+    lastReport = report.join('\n');
+    var m = ensureModal();
+    g('ftBody').innerHTML = html;
+    m.style.display = 'flex';
+  }
+
+  async function runFullTest() {
+    if (running) return;
+    running = true;
+    var res = [];
+    var t0 = Date.now();
+    var origTab = document.querySelector('.tab.active');
+    var origScroll = window.scrollY;
+
+    var t = async function (group, name, level, fn) {
+      var r;
+      try { r = await fn(); } catch (e) { r = 'استثناء: ' + ((e && e.message) || e); }
+      if (r && typeof r === 'object' && r.skip) { res.push({ group: group, name: name, level: 'info', ok: true, detail: r.skip }); return; }
+      var ok = (r === true || r === undefined);
+      res.push({ group: group, name: name, level: level, ok: ok, detail: ok ? '' : (r === false ? '' : String(r)) });
+    };
+    var note = function (group, name, text) { res.push({ group: group, name: name, level: 'info', ok: true, detail: text }); };
+
+    showLoading('جاري الاختبار الشامل...');
+    await sleep(80);
+    try {
+      var plan = currentPlan || {};
+      var supIds = SUPERVISORS.map(function (s) { return s.id; });
+      var allInst = [].concat(INSTITUTES.dabaa, INSTITUTES.matrouh, INSTITUTES.hamam);
+      var known = new Set(allInst.map(function (i) { return normalizeInstituteName(i.name); }));
+
+      // ───────── الواجهة ─────────
+      var tabChecks = [
+        ['general', 'الخطة العامة', function () {
+          return g('planTableContainer').querySelectorAll('th.supervisor-header').length === SUPERVISORS.length || 'عدد أعمدة الجدول لا يطابق عدد الموجهين';
+        }],
+        ['supervisors', 'خطط الموجهين', function () {
+          return g('supervisorPlansContainer').querySelectorAll('.supervisor-card').length === SUPERVISORS.length || 'عدد البطاقات لا يطابق عدد الموجهين';
+        }],
+        ['institutes', 'خطط المعاهد', function () {
+          return g('institutePlansContainer').children.length > 0 || 'لم يظهر أي محتوى';
+        }],
+        ['single', 'خطة موجه', function () {
+          if (g('singleSupervisorSelect').options.length !== SUPERVISORS.length) return 'قائمة الموجهين ناقصة';
+          return !!g('singlePlanContainer').querySelector('table, .empty-msg') || 'لم يظهر جدول الموجه';
+        }],
+        ['settings', 'الإعدادات', function () {
+          return g('featureFlagsBox').children.length === FEATURES.length || 'قائمة الخواص ناقصة';
+        }],
+        ['manage', 'إدارة الموجهين والمعاهد', function () {
+          return g('manageSupervisors').querySelectorAll('tbody tr').length === SUPERVISORS.length || 'جدول الموجهين ناقص';
+        }],
+        ['hafez', 'الحافز', function () {
+          return g('hafezBody').querySelectorAll('.hz-page').length === 2 || 'صفحتا الحافز لم تظهرا';
+        }]
+      ];
+      for (var i = 0; i < tabChecks.length; i++) {
+        const tc = tabChecks[i];
+        await t('الواجهة', 'تبويب «' + tc[1] + '» يُفتح ويُعرض صحيحاً', 'critical', async function () {
+          var btn = document.querySelector('.tab[data-tab="' + tc[0] + '"]');
+          if (!btn) return 'زر التبويب غير موجود';
+          btn.click(); await sleep(150);
+          if (!g(tc[0] + 'Tab').classList.contains('active')) return 'لم يُفتح التبويب';
+          return tc[2]();
+        });
+      }
+      await t('الواجهة', 'أزرار طباعة الموجهين مكتملة', 'warn', function () {
+        return g('printSupGrid').querySelectorAll('.print-sup-btn').length === SUPERVISORS.length || 'عدد الأزرار لا يطابق عدد الموجهين';
+      });
+      await t('الواجهة', 'نوافذ الأرشيف والموجه والترتيب موجودة', 'warn', function () {
+        var miss = ['archiveModal', 'supervisorModal', 'reorderModal', 'newMonthModal', 'archiveConfirmModal'].filter(function (id) { return !g(id); });
+        return miss.length ? 'مفقود: ' + miss.join('، ') : true;
+      });
+
+      // ───────── الجوال ─────────
+      await t('الجوال', 'وسم viewport موجود', 'warn', function () {
+        var m = document.querySelector('meta[name="viewport"]');
+        return (m && /width=device-width/.test(m.content)) || 'وسم viewport غير مضبوط';
+      });
+      var gb = document.querySelector('.tab[data-tab="general"]'); if (gb) { gb.click(); await sleep(150); }
+      await t('الجوال', 'لا يوجد تمرير أفقي للصفحة (' + window.innerWidth + 'px)', 'warn', function () {
+        var w = document.documentElement.scrollWidth;
+        return w <= window.innerWidth + 2 || ('عرض الصفحة ' + w + 'px أكبر من الشاشة');
+      });
+
+      // ───────── البيانات ─────────
+      await t('البيانات', 'معرّفات الموجهين فريدة وأسماؤهم غير فارغة', 'critical', function () {
+        if (new Set(supIds).size !== supIds.length) return 'يوجد معرّف مكرر';
+        var bad = SUPERVISORS.filter(function (s) { return !s.name || !String(s.name).trim(); });
+        return bad.length ? 'موجه بلا اسم: ' + bad[0].id : true;
+      });
+      await t('البيانات', 'أيام العمل والإدارات المسموحة للموجهين صالحة', 'warn', function () {
+        var adm = ['dabaa', 'matrouh', 'hamam'], bad = [];
+        SUPERVISORS.forEach(function (s) {
+          (s.workDays || []).forEach(function (d) { if (!(d >= 0 && d <= 4)) bad.push(s.name + ' (يوم ' + d + ')'); });
+          (s.allowedAdmins || []).forEach(function (a) { if (adm.indexOf(a) < 0) bad.push(s.name + ' (إدارة ' + a + ')'); });
+        });
+        return bad.length ? bad.slice(0, 3).join('، ') : true;
+      });
+      await t('البيانات', 'أسماء المعاهد غير مكررة', 'warn', function () {
+        var seen = {}, dup = [];
+        allInst.forEach(function (i) { var n = normalizeInstituteName(i.name); if (seen[n]) dup.push(n); seen[n] = 1; });
+        return dup.length ? 'مكرر: ' + dup.slice(0, 3).join('، ') : true;
+      });
+      await t('البيانات', 'تكليفات الخطة مرتبطة بموجهين موجودين', 'critical', function () {
+        var bad = [];
+        Object.keys(plan).forEach(function (d) { Object.keys(plan[d] || {}).forEach(function (id) { if (supIds.indexOf(id) < 0) bad.push(d + ':' + id); }); });
+        return bad.length ? 'معرّفات غير معروفة: ' + bad.slice(0, 3).join('، ') : true;
+      });
+      await t('البيانات', 'كل معهد في الخطة موجود في قائمة المعاهد', 'warn', function () {
+        var bad = {};
+        Object.keys(plan).forEach(function (d) {
+          Object.keys(plan[d] || {}).forEach(function (id) {
+            var v = plan[d][id];
+            if (v && !isLeave(v) && !known.has(normalizeInstituteName(v))) bad[v] = 1;
+          });
+        });
+        var k = Object.keys(bad);
+        return k.length ? 'معاهد غير معروفة (ربما أُعيدت تسميتها): ' + k.slice(0, 3).join('، ') : true;
+      });
+      await t('البيانات', 'كل تواريخ الخطة تتبع الشهر المعروض', 'warn', function () {
+        var pre = currentYear + '-' + ('0' + currentMonth).slice(-2) + '-';
+        var bad = Object.keys(plan).filter(function (d) { return d.indexOf(pre) !== 0; });
+        return bad.length ? 'تواريخ خارج الشهر: ' + bad.slice(0, 3).join('، ') : true;
+      });
+      await t('البيانات', 'التكليفات داخل الإدارات المسموحة لكل موجه', 'warn', function () {
+        var bad = [];
+        Object.keys(plan).forEach(function (d) {
+          Object.keys(plan[d] || {}).forEach(function (id) {
+            var s = SUPERVISORS.find(function (x) { return x.id === id; });
+            var a = s && getInstituteAdmin(plan[d][id]);
+            if (s && a && (s.allowedAdmins || ['dabaa']).indexOf(a) < 0) bad.push(s.name + ' — ' + plan[d][id]);
+          });
+        });
+        return bad.length ? bad.slice(0, 3).join('، ') : true;
+      });
+      var filled = 0;
+      Object.keys(plan).forEach(function (d) { filled += Object.keys(plan[d] || {}).length; });
+      note('البيانات', 'ملخص الخطة الحالية', filled + ' تكليف في ' + Object.keys(plan).length + ' يوم — ' + MONTHS_AR[currentMonth - 1] + ' ' + currentYear);
+
+      // ───────── المنطق ─────────
+      await t('المنطق', 'لا يوجد معهد محجوز لموجهين في نفس اليوم', 'warn', function () {
+        var bad = [];
+        Object.keys(plan).forEach(function (d) {
+          var seen = {};
+          Object.keys(plan[d] || {}).forEach(function (id) {
+            var v = plan[d][id]; if (!v || isLeave(v)) return;
+            v = normalizeInstituteName(v);
+            if (seen[v]) bad.push(d + ' — ' + v); else seen[v] = 1;
+          });
+        });
+        return bad.length ? 'تعارض: ' + bad.slice(0, 3).join('، ') : true;
+      });
+      await t('المنطق', 'مجموع زيارات كل موجه يطابق الخطة', 'critical', function () {
+        var bad = [];
+        SUPERVISORS.forEach(function (s) {
+          var n = 0; Object.keys(plan).forEach(function (d) { if (plan[d] && plan[d][s.id]) n++; });
+          var m = extractSupervisorVisits(s.id).length;
+          if (n !== m) bad.push(s.name + ' (' + n + ' ≠ ' + m + ')');
+        });
+        return bad.length ? bad.slice(0, 3).join('، ') : true;
+      });
+      await t('المنطق', 'حجب المعهد المحجوز من موجه آخر', 'critical', function () {
+        if (!isFeatureOn('blockConflicts')) return { skip: 'الخاصية معطّلة من الإعدادات' };
+        if (SUPERVISORS.length < 2 || !INSTITUTES.dabaa.length) return { skip: 'بيانات غير كافية' };
+        var a = SUPERVISORS[0].id, b = SUPERVISORS[1].id, inst = INSTITUTES.dabaa[0].name, day = '2000-01-03';
+        var p = {}; p[day] = {}; p[day][a] = inst;
+        var forB = getBlockedInstitutes(day, b, p).map(function (x) { return x.institute; });
+        var forA = getBlockedInstitutes(day, a, p).map(function (x) { return x.institute; });
+        if (forB.indexOf(inst) < 0) return 'المعهد المحجوز لم يُحجب عن الموجه الآخر';
+        if (forA.indexOf(inst) >= 0) return 'المعهد حُجب عن صاحبه';
+        return true;
+      });
+      await t('المنطق', 'الإجازة المرضية لا تحجب أي معهد', 'critical', function () {
+        if (!isFeatureOn('blockConflicts')) return { skip: 'الخاصية معطّلة من الإعدادات' };
+        if (SUPERVISORS.length < 2) return { skip: 'بيانات غير كافية' };
+        var p = {}; p['2000-01-03'] = {}; p['2000-01-03'][SUPERVISORS[0].id] = LEAVE_NAME;
+        return getBlockedInstitutes('2000-01-03', SUPERVISORS[1].id, p).length === 0 || 'الإجازة حجبت معاهد';
+      });
+      await t('المنطق', 'حجب مجموعة السلف/الفرقان', 'warn', function () {
+        if (!isFeatureOn('blockConflicts') || !isFeatureOn('blockGroups')) return { skip: 'الخاصية معطّلة من الإعدادات' };
+        var target = allInst.filter(function (i) { return i.name.indexOf('السلف') >= 0; })[0];
+        if (!target || SUPERVISORS.length < 2) return { skip: 'لا يوجد معهد من مجموعة السلف' };
+        var p = {}; p['2000-01-03'] = {}; p['2000-01-03'][SUPERVISORS[0].id] = 'السلف الصالح';
+        var b = getBlockedInstitutes('2000-01-03', SUPERVISORS[1].id, p).map(function (x) { return x.institute; });
+        return b.indexOf(target.name) >= 0 || 'حجز السلف الصالح لم يحجب ' + target.name;
+      });
+      await t('المنطق', 'توحيد أسماء المعاهد', 'warn', function () {
+        return normalizeInstituteName('  التوحيد  ') === 'التوحيد' || 'التنظيف لا يعمل';
+      });
+      await t('المنطق', 'دوال التواريخ سليمة', 'critical', function () {
+        if (isoLocal(2026, 3, 5) !== '2026-03-05') return 'isoLocal';
+        if (shiftIsoDay('2026-01-31', 1) !== '2026-02-01') return 'shiftIsoDay';
+        return true;
+      });
+      await t('المنطق', 'أيام العمل: الجمعة والسبت مستبعدان إلا بخطة', 'warn', function () {
+        var wd = getWorkingDays(currentMonth, currentYear);
+        if (!wd.length) return 'لا توجد أيام عمل';
+        var bad = wd.filter(function (d) {
+          var dow = new Date(currentYear, currentMonth - 1, d.dayNumber).getDay();
+          return (dow === 5 || dow === 6) && !(plan[d.date] && Object.keys(plan[d.date]).length);
+        });
+        return bad.length ? 'يوم إجازة ظاهر: ' + bad[0].date : true;
+      });
+      await t('المنطق', 'بناء ملف Excel (ZIP) سليم', 'warn', function () {
+        var z = _zipStore([{ name: 'a.txt', data: 'x' }]);
+        return (z[0] === 0x50 && z[1] === 0x4b) || 'ترويسة ZIP غير صحيحة';
+      });
+
+      // ───────── التخزين ─────────
+      await t('التخزين', 'القراءة والكتابة في LocalStorage', 'critical', function () {
+        localStorage.setItem('__fulltest__', '1');
+        var ok = localStorage.getItem('__fulltest__') === '1';
+        localStorage.removeItem('__fulltest__');
+        return ok || 'التخزين المحلي لا يعمل';
+      });
+      await t('التخزين', 'كل خطط الأشهر المحفوظة سليمة (JSON)', 'critical', function () {
+        var bad = [];
+        for (var i = 0; i < localStorage.length; i++) {
+          var k = localStorage.key(i);
+          if (/^plan_\d{4}_\d{1,2}$/.test(k)) {
+            try { var v = JSON.parse(localStorage.getItem(k)); if (!v || typeof v !== 'object') bad.push(k); } catch (e) { bad.push(k); }
+          }
+        }
+        return bad.length ? 'تالف: ' + bad.join('، ') : true;
+      });
+      await t('التخزين', 'سجل الأشهر سليم', 'warn', function () {
+        JSON.parse(localStorage.getItem('dabaa_monthly_archive') || '{}');
+        return Array.isArray(MonthlyArchive.getAllMonths()) || 'السجل غير صالح';
+      });
+
+      // ───────── الطباعة ─────────
+      if (typeof verifyPrintSystem === 'function') {
+        var pc;
+        try { pc = verifyPrintSystem(); } catch (e) { pc = [{ name: 'تشغيل فحص الطباعة', ok: false, critical: true, error: e.message }]; }
+        pc.forEach(function (c) { res.push({ group: 'الطباعة', name: c.name, level: c.critical ? 'critical' : 'warn', ok: c.ok, detail: c.ok ? '' : (c.error || '') }); });
+      } else {
+        note('الطباعة', 'فحص الطباعة', 'الدالة verifyPrintSystem غير موجودة');
+      }
+
+      // ───────── الشبكة ─────────
+      await t('الشبكة', 'الاتصال بـ Google Sheets (قراءة فقط)', 'warn', async function () {
+        if (!navigator.onLine) return 'الجهاز غير متصل بالإنترنت';
+        var ctl = new AbortController();
+        var tm = setTimeout(function () { ctl.abort(); }, 8000);
+        try {
+          var r = await fetch(SHEETS_API_URL + '?action=read&type=supervisors', { signal: ctl.signal });
+          return r.ok || 'HTTP ' + r.status;
+        } catch (e) { return e.name === 'AbortError' ? 'انتهت المهلة (8 ثوانٍ)' : e.message; }
+        finally { clearTimeout(tm); }
+      });
+
+      // ───────── أخطاء JavaScript ─────────
+      await t('عام', 'لا أخطاء JavaScript منذ تحميل الصفحة', 'warn', function () {
+        var errs = errLog.slice();
+        return errs.length ? errs.length + ' خطأ: ' + errs.slice(0, 2).join(' | ') : true;
+      });
+    } catch (e) {
+      res.push({ group: 'عام', name: 'تعطّل الاختبار', level: 'critical', ok: false, detail: (e && e.message) || String(e) });
+    } finally {
+      try { if (origTab) origTab.click(); } catch (e) {}
+      try { window.scrollTo(0, origScroll); } catch (e) {}
+      hideLoading();
+      running = false;
+    }
+    showReport(res, Date.now() - t0);
+  }
+
+  window.runFullTest = runFullTest;
+})();
 </script>
 
 </body>
