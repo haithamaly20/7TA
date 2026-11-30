@@ -1058,6 +1058,7 @@ if (typeof renderManagementTab === 'function') renderManagementTab();
 window.addEventListener('online', () => {
 if (isFeatureOn('retryPending') && localStorage.getItem('dabaa_sup_pending') === '1') syncSupervisorsNow();
 });
+restoreView();
 const monthSelect = document.getElementById('monthSelect');
 const yearSelect = document.getElementById('yearSelect');
 MONTHS_AR.forEach((m, i) => {
@@ -1081,9 +1082,22 @@ updateTitle();
 updateSyncStatus();
 autoFetchPlan();
 }
+const LAST_VIEW_KEY = 'dabaa_last_view_v1';
+function rememberView() {
+try { localStorage.setItem(LAST_VIEW_KEY, JSON.stringify({ month: currentMonth, year: currentYear })); } catch (e) {}
+}
+function restoreView() {
+try {
+const v = JSON.parse(localStorage.getItem(LAST_VIEW_KEY) || 'null');
+if (v && Number.isInteger(v.month) && Number.isInteger(v.year) && v.month >= 1 && v.month <= 12 && v.year >= 2024 && v.year <= 2030) {
+currentMonth = v.month; currentYear = v.year;
+}
+} catch (e) {}
+}
 function onMonthYearChange() {
 currentMonth = parseInt(document.getElementById('monthSelect').value);
 currentYear = parseInt(document.getElementById('yearSelect').value);
+rememberView();
 saveLastActiveMonth();   // حفظ آخر شهر نشط
 loadPlan(); renderTable(); updateTitle();
 updateSyncStatus();
@@ -1103,6 +1117,7 @@ normalizePlanInstitutes(currentPlan);
 normalizeSupervisorInstitutes();
 }
 function savePlan() {
+rememberView();
 normalizePlanInstitutes(currentPlan);
 normalizeSupervisorInstitutes();
 localStorage.setItem(getStorageKey(), JSON.stringify(currentPlan));
