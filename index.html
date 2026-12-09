@@ -664,6 +664,7 @@ option.visited-before { color:#e65100; }
 <div class="pwa-box">
 <strong><span class="ui-icon" data-icon="download" aria-hidden="true"></span> نسخة التطبيق PWA</strong>
 <div id="pwaStatus" class="offline-badge">جاري فحص حالة الاتصال والتثبيت...</div>
+<button id="clearCacheBtn" class="btn btn-danger" style="width:100%;margin-top:10px;" onclick="clearBrowserCache()"><span class="ui-icon" data-icon="refresh" aria-hidden="true"></span> تفريغ كاش المتصفح وإعادة التحميل</button>
 <button id="installPwaBtn" class="btn btn-primary" style="width:100%;margin-top:10px;display:none;">
 <span class="ui-icon" data-icon="download" aria-hidden="true"></span> تثبيت التطبيق
 </button>
@@ -3176,6 +3177,26 @@ renderTable(); updateOtherTabs(); renderManagementTab();
 alert('تم حفظ تعديلات المعاهد' + (autoAddedCount > 0 ? `\n✅ تم إضافة ${autoAddedCount} معهد جديد تلقائياً للموجهين المختصين` : ''));
 }
 let deferredPwaPrompt=null;
+async function clearBrowserCache(){
+  if (!confirm('سيتم حذف كاش ملفات التطبيق وإعادة تحميله بأحدث نسخة. بياناتك المحفوظة (الخطط والموجهون) لن تتأثر. المتابعة؟')) return;
+  showLoading('جاري تفريغ الكاش...');
+  try {
+    if ('serviceWorker' in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map(function (r) { return r.unregister(); }));
+    }
+    if (window.caches) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map(function (k) { return caches.delete(k); }));
+    }
+    hideLoading();
+    alert('تم تفريغ الكاش بنجاح، سيُعاد تحميل التطبيق الآن.');
+    location.replace(location.pathname + '?nocache=' + Date.now());
+  } catch (e) {
+    hideLoading();
+    alert('تعذر تفريغ الكاش: ' + (e.message || e));
+  }
+}
 function initPWA(){
 const status=document.getElementById('pwaStatus'), install=document.getElementById('installPwaBtn');
 const update=()=>{
