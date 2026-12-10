@@ -524,6 +524,7 @@ option.visited-before { color:#e65100; }
 <button class="tab" data-tab="settings"><span class="ui-icon" data-icon="settings" aria-hidden="true"></span> الإعدادات</button>
 <button class="tab" data-tab="manage"><span class="ui-icon" data-icon="edit" aria-hidden="true"></span> إدارة الموجهين والمعاهد</button>
 <button class="tab" data-tab="hafez"><span class="ui-icon" data-icon="clipboard" aria-hidden="true"></span> الحافز</button>
+<button class="tab" data-tab="form51">استمارة 51</button>
 <button class="tab" id="btnArchiveOpen" onclick="ArchiveUI.openArchiveModal()"><span class="ui-icon" data-icon="calendar" aria-hidden="true"></span> سجل الأشهر</button>
 </div>
 <div id="generalTab" class="tab-content active">
@@ -609,6 +610,7 @@ option.visited-before { color:#e65100; }
 </div>
 </div>
 <div id="hafezTab" class="tab-content"><div id="hafezBody"></div></div>
+<div id="form51Tab" class="tab-content"><div id="form51Body"></div></div>
 <div id="settingsTab" class="tab-content">
 <div class="pwa-box" style="margin-bottom:20px;text-align:center;">
 <h3><span class="ui-icon" data-icon="settings" aria-hidden="true"></span> أدوات الخطة</h3>
@@ -3765,7 +3767,7 @@ const DriveBackup = (function () {
   const HK = 'dabaa_drive_backup_history_v1';
   const BACKUP_KEYS = [
     'supervisors_overrides', 'dabaa_institutes_overrides_v2', 'dabaa_general_supervisor_order_v1',
-    'dabaa_monthly_archive', 'hafez_state_v2', 'dabaa_feature_flags_v1', 'dabaa_plan_date_version'
+    'dabaa_monthly_archive', 'hafez_state_v2', 'dabaa_feature_flags_v1', 'dabaa_plan_date_version', 'dabaa_form51_v1'
   ];
   let busy = false;
 
@@ -4233,5 +4235,6 @@ document.addEventListener('DOMContentLoaded', () => DriveBackup.renderStatus());
 })();
 </script>
 
+<script src="./form51.js"></script>
 </body>
 </html>
