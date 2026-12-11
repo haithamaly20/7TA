@@ -36,10 +36,11 @@ const fromInst=n=>{const i=[...INSTITUTES.dabaa,...INSTITUTES.matrouh,...INSTITU
 const far=n=>['matrouh','hamam'].includes(getInstituteAdmin(n));
 const rateOf=(n,c)=>{const r=fromInst(n)||c.rates[n]||DEF[nk(n)]||(getInstituteAdmin(n)==='hamam'?{e:200,i:50}:null);return r&&{...r,m:far(n)||!!r.m}};
 function data(){const sup=SUPERVISORS.find(x=>x.id===sid)||SUPERVISORS[0],c=cfg();
- const plan=extractSupervisorVisits(sup.id).filter(v=>!isLeave(v.institute)).map(v=>({d:v.date,p:v.institute,x:c.x[v.date]??''}));
+ const all=extractSupervisorVisits(sup.id).filter(v=>!isLeave(v.institute)).map(v=>({d:v.date,p:v.institute,x:c.x[v.date]??'',done:!(c.skip&&c.skip[v.date])}));
+ const plan=all.filter(r=>r.done);
  const names=[...new Set(plan.map(r=>r.p))],missing=names.filter(n=>!rateOf(n,c));
  const rates=names.map(n=>({n,...(rateOf(n,c)||{e:0,i:0,m:far(n)})}));
- return{name:sup.name,job:'موجه '+sup.specialty,reg:sup.recordNumber||'',dept:'إدارة الضبعة',home:c.home,rate:+c.rate,month:currentYear+'-'+String(currentMonth).padStart(2,'0'),plan,rates,missing}}
+ return{name:sup.name,job:'موجه '+sup.specialty,reg:sup.recordNumber||'',dept:'إدارة الضبعة',home:c.home,rate:+c.rate,month:currentYear+'-'+String(currentMonth).padStart(2,'0'),all,plan,rates,missing}}
 function sheets(S){const C=calc(S);
  const T=(x,y,v,w=0,z=13)=>`<text x="${x}" y="${y}" font-size="${z}" ${w&&String(v).length*z*.5>w?`textLength="${w}" lengthAdjust="spacingAndGlyphs"`:''}>${esc(v)}</text>`;
  const money=(g,q,y,v,z)=>T(g,y,Math.floor(v),0,z)+(Math.round(v*100)%100?T(q,y,Math.round(v*100)%100,0,z):'');
@@ -73,7 +74,9 @@ function render(){const box=$('form51Body');if(!box)return;const S=data(),c=cfg(
  let h=`<style>${CSS}.f51p text{fill:#c00}</style><div class="controls"><label>الموجه <select data-f="sup">${SUPERVISORS.map(s=>`<option value="${s.id}" ${s.id===sid?'selected':''}>${esc(s.name)}</option>`).join('')}</select></label>
  <label>محل الإقامة ${field('home',c.home,'text')}</label><label>فئة الليلة ${field('rate',c.rate,'number')}</label><label><input type="checkbox" id="f51only"> البيانات فقط</label><button class="btn btn-print" id="f51print">طباعة استمارات المحددين</button></div>${picker()}
  <p id="planTitle51" style="text-align:center;font-weight:bold">خطة ${MONTHS_AR[currentMonth-1]} ${currentYear} من الخطة العامة</p>`;
- if(!S.plan.length){box.innerHTML=h+'<p class="empty-msg">لا توجد زيارات لهذا الموجه في الشهر المعروض</p>';return}
+ if(!S.all.length){box.innerHTML=h+'<p class="empty-msg">لا توجد زيارات لهذا الموجه في الشهر المعروض</p>';return}
+ h+=`<div class="feature-box"><h3>الزيارات المنفذة: ${S.plan.length} من ${S.all.length}</h3><p style="text-align:center">أزل العلامة عن اليوم الذي لم تُنفذ فيه الخطة</p><div class="feature-list">${S.all.map(r=>`<label class="feature-item ${r.done?'on':''}">${field('done',r.done,'checkbox',`data-d="${r.d}"`)} ${short(r.d)} — ${esc(r.p)}${r.done?'':' (لم تنفذ)'}</label>`).join('')}</div></div>`;
+ if(!S.plan.length){box.innerHTML=h+'<p class="empty-msg">لا توجد زيارات منفذة</p>';return}
  if(S.missing.length)h+=`<p style="color:#c62828;font-weight:bold;text-align:center">معاهد بلا تعريفة، أدخل قيمتها من تبويب إدارة الموجهين والمعاهد: ${esc(S.missing.join('، '))}</p>`;
  h+=`<div class="manage-table-wrap"><table class="manage-table"><tr><th>المعهد</th><th>خارجي</th><th>داخلي</th><th>مبيت</th></tr>${S.rates.map(r=>`<tr><td>${esc(r.n)}</td><td>${r.e}</td><td>${r.i}</td><td>${r.m?'نعم':'لا'}</td></tr>`).join('')}</table></div>
  <details><summary>خارجي استثنائي ليوم محدد</summary>${S.plan.map(r=>`<label style="margin:4px;display:inline-block">${short(r.d)} ${esc(r.p)} ${field('x',r.x,'number',`data-d="${r.d}"`)}</label>`).join('')}</details>`;
@@ -81,7 +84,7 @@ function render(){const box=$('form51Body');if(!box)return;const S=data(),c=cfg(
 document.addEventListener('change',ev=>{const t=ev.target;if(['monthSelect','yearSelect'].includes(t.id)){setTimeout(render,0);return}
  const k=t.dataset&&t.dataset.f;if(!k||!t.closest('#form51Tab'))return;
  if(k==='sup')sid=t.value;else{const c=cfg(),v=t.type==='checkbox'?t.checked:t.value;
-  if(k==='home')c.home=v;else if(k==='rate')c.rate=+v;else if(k==='x'){v===''?delete c.x[t.dataset.d]:c.x[t.dataset.d]=+v}
+  if(k==='done'){c.skip=c.skip||{};v?delete c.skip[t.dataset.d]:c.skip[t.dataset.d]=1}else if(k==='home')c.home=v;else if(k==='rate')c.rate=+v;else if(k==='x'){v===''?delete c.x[t.dataset.d]:c.x[t.dataset.d]=+v}
   else{const n=t.dataset.n,r=c.rates[n]||{...(DEF[nk(n)]||{e:0,i:0,m:false})};r[k]=k==='m'?v:+v;c.rates[n]=r}
   try{localStorage.setItem(KEY,JSON.stringify(O))}catch(e){}}
  render()});
