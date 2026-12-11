@@ -60,8 +60,11 @@ function sheets(S){const C=calc(S);
  g+=money(543,569,404,first)+money(144,170,158,first)+money(144,170,400,C.int)+T(695,575,C.total,0,15)+T(488,575,numberToArabicWords(C.total),250)+T(340,594,S.name,112);
  
  const page=(src,k,h,body)=>`<div class="f51p"><img src="${src}"><svg viewBox="0 0 1000 ${h}" direction="rtl"><g text-anchor="middle" transform="scale(${k})">${body}</g></svg></div>`;
- return page(BG[0],1.057,1361,f)+page(BG[1],1.0707,1379,g)}
-const CSS='.f51p{position:relative;max-width:204mm;margin:0 auto 12px}.f51p img{width:100%;display:block}.f51p svg{position:absolute;inset:0;width:100%;height:100%}.f51p text{font-weight:bold;font-family:Arial}';
+ const table=(title,k,total,place)=>`<h4>${title}</h4><table><tr><th>التاريخ</th><th>من</th><th>إلى</th><th>العودة</th><th>المبلغ (ج)</th></tr>${C.days.map(r=>`<tr><td>${short(r.d)}</td><td>${esc(r.from?nm(r.from):place)}</td><td>${esc(nm(r.p))}</td><td>${r.go?'—':r.from?'ثم '+esc(place):'والعودة'}</td><td><b>${r[k]||'—'}</b></td></tr>`).join('')}<tr><th colspan="4">الإجمالي</th><th>${total}</th></tr></table>`;
+ const sum=`<div class="f51p f51s"><h3>بيان بدلات السفر — ${esc(S.name)} — سجل ${esc(S.reg)} — شهر ${+S.month.slice(5)}/${S.month.slice(0,4)}</h3>${table('أولاً: السفر الخارجي','ext',C.ext,S.home)}${table('ثانياً: السفر الداخلي','int',C.int,'الإدارة')}
+ <table><tr><th>خارجي</th><th>داخلي</th><th>المبيت (${C.n} × ${S.rate})</th><th>الإجمالي الكلي</th></tr><tr><td>${C.ext}</td><td>${C.int}</td><td>${C.per}</td><td><b>${C.total}</b></td></tr></table><p>${numberToArabicWords(C.total)}</p></div>`;
+ return page(BG[0],1.057,1361,f)+page(BG[1],1.0707,1379,g)+sum}
+const CSS='.f51p{position:relative;max-width:204mm;margin:0 auto 12px}.f51p img{width:100%;display:block}.f51p svg{position:absolute;inset:0;width:100%;height:100%}.f51p text{font-weight:bold;font-family:Arial}.f51s{direction:rtl;background:#fff;color:#000;font:11px/1.15 Arial;text-align:center;box-sizing:border-box}.f51s h3{font-size:14px;margin:4px}.f51s h4{font-size:13px;margin:6px}.f51s table{width:96%;margin:0 auto 6px;border-collapse:collapse}.f51s th,.f51s td{border:1px solid #000;padding:0 4px;text-align:center}.f51s th{background:#eee}.f51s p{margin:2px;font-weight:bold}';
 const sel=()=>O._sel=O._sel||[];
 const keepSel=()=>{try{localStorage.setItem(KEY,JSON.stringify(O))}catch(e){}};
 function picker(){return `<div class="feature-box"><div class="feature-actions"><button class="btn btn-secondary" data-all="1">تحديد الكل</button><button class="btn btn-secondary" data-all="0">إلغاء التحديد</button></div><div class="feature-list">${SUPERVISORS.map(s=>`<label class="feature-item"><input type="checkbox" data-sel="${s.id}" ${sel().includes(s.id)?'checked':''}> ${esc(s.name)}</label>`).join('')}</div></div>`}
@@ -100,7 +103,7 @@ document.addEventListener('click',ev=>{const t=ev.target.closest('button');if(!t
  if(empty.length)msg+='بلا زيارات ولن تُطبع استماراتهم: '+empty.map(S=>S.name).join('، ')+'\n';
  if(miss.length)msg+='معاهد بلا تعريفة وستُحسب صفراً: '+[...new Set(miss.flatMap(S=>S.missing))].join('، ')+'\n';
  if(msg&&!confirm(msg+'متابعة؟'))return;
- const only=$('f51only').checked?'.f51p img{visibility:hidden}':'';
+ const only=$('f51only').checked?'.f51p img{visibility:hidden}.f51s{display:none}':'';
  openPrintWindow(`<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>استمارة 51</title><style>@page{size:A4;margin:0}body{margin:0}${CSS}.f51p{width:204mm;margin:0 auto;padding-top:4mm;break-after:page}.f51p:last-child{break-after:auto}.f51p svg{top:4mm;height:calc(100% - 4mm)}.f51p text{fill:#c00;-webkit-print-color-adjust:exact;print-color-adjust:exact}${only}</style></head><body>${ready.map(S=>sheets(S)).join('')}</body></html>`)});
 /* F51_MANAGE */
 const rows=()=>[...document.querySelectorAll('#manageInstitutes tbody tr')];
