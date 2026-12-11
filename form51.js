@@ -4,8 +4,13 @@ function calc(S){
  const days=S.plan.filter(r=>r.d.startsWith(S.month)).sort((a,b)=>a.d.localeCompare(b.d))
   .map(r=>({...r,t:S.rates.find(q=>q.n===r.p)||{e:0,i:0,m:false},cut:0}));
  days.forEach((a,k)=>{const b=days[k+1];if(b&&b.t.m&&Date.parse(b.d)-Date.parse(a.d)===864e5){a.cut+=25;b.cut+=25;a.go=true;b.from=a.p}});
+ for(let k=0;k<days.length;){let j=k;while(days[j].go)j++;
+  const g=days.slice(k,j+1),max=l=>Math.max(0,...l.map(r=>+r.t.e));
+  const w=g.filter(r=>getInstituteAdmin(r.p)==='matrouh'),h=g.filter(r=>getInstituteAdmin(r.p)==='hamam');
+  const once=w.length&&h.length?max(w)+max(h):max(g);
+  g.forEach((r,q)=>r.auto=q?0:once);k=j+1}
  const nights={};let ext=0,int=0,n=0;
- days.forEach(r=>{r.ext=r.x===''?+r.t.e:+r.x;r.int=Math.max(0,r.t.i-r.cut);ext+=r.ext;int+=r.int;if(r.t.m){(nights[r.p]=nights[r.p]||[]).push(+r.d.slice(8));n++}});
+ days.forEach(r=>{r.ext=r.x===''?r.auto:+r.x;r.int=Math.max(0,r.t.i-r.cut);ext+=r.ext;int+=r.int;if(r.t.m){(nights[r.p]=nights[r.p]||[]).push(+r.d.slice(8));n++}});
  const per=n*S.rate;return{days,nights,ext,int,n,per,total:ext+int+per};
 }
 function numberToArabicWords(v){
@@ -26,11 +31,12 @@ let O={},sid='s1';try{O=JSON.parse(localStorage.getItem(KEY))||{}}catch(e){}
 const $=id=>document.getElementById(id),esc=v=>String(v).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';'),short=d=>+d.slice(8)+'/'+ +d.slice(5,7);
 const cfg=()=>O[sid]=O[sid]||{home:'الضبعة',rate:7.5,rates:{},x:{}};
 const fromInst=n=>{const i=[...INSTITUTES.dabaa,...INSTITUTES.matrouh,...INSTITUTES.hamam].find(i=>normalizeInstituteName(i.name)===normalizeInstituteName(n));return i&&i.ext!=null?{e:i.ext,i:i.int,m:!!i.stay}:null};
-const rateOf=(n,c)=>fromInst(n)||c.rates[n]||DEF[nk(n)];
+const far=n=>['matrouh','hamam'].includes(getInstituteAdmin(n));
+const rateOf=(n,c)=>{const r=fromInst(n)||c.rates[n]||DEF[nk(n)]||(getInstituteAdmin(n)==='hamam'?{e:200,i:50}:null);return r&&{...r,m:far(n)||!!r.m}};
 function data(){const sup=SUPERVISORS.find(x=>x.id===sid)||SUPERVISORS[0],c=cfg();
  const plan=extractSupervisorVisits(sup.id).filter(v=>!isLeave(v.institute)).map(v=>({d:v.date,p:v.institute,x:c.x[v.date]??''}));
  const names=[...new Set(plan.map(r=>r.p))],missing=names.filter(n=>!rateOf(n,c));
- const rates=names.map(n=>({n,...(rateOf(n,c)||{e:0,i:0,m:false})}));
+ const rates=names.map(n=>({n,...(rateOf(n,c)||{e:0,i:0,m:far(n)})}));
  return{name:sup.name,job:'موجه '+sup.specialty,reg:sup.recordNumber||'',dept:'إدارة الضبعة',home:c.home,rate:+c.rate,month:currentYear+'-'+String(currentMonth).padStart(2,'0'),plan,rates,missing}}
 function sheets(S){const C=calc(S);
  const T=(x,y,v,w=0,z=13)=>`<text x="${x}" y="${y}" font-size="${z}" ${w&&String(v).length*z*.5>w?`textLength="${w}" lengthAdjust="spacingAndGlyphs"`:''}>${esc(v)}</text>`;
@@ -39,7 +45,7 @@ function sheets(S){const C=calc(S);
   const step=Math.min(26,232/C.days.length);
  let f=T(692,91,S.dept,180)+T(345,91,S.name+' - '+S.job,225,15)+T(278,114,S.home)+T(278,154,'سجل '+S.reg);
  C.days.forEach((r,k)=>{const y=292+(k+.85)*step,chain=r.from&&r.t.m;
-  f+=T(805,y,short(r.d),0,12)+T(683,y,nm(chain?r.from:S.home),58,12)+T(620,y,nm(r.p),60,12)+T(543,y,chain&&!r.go?'ثم '+S.home:r.go?'':'والعودة',86,12)+money(357,390,y,r.ext,12)});
+  f+=T(805,y,short(r.d),0,12)+T(683,y,nm(chain?r.from:S.home),58,12)+T(620,y,nm(r.p),60,12)+T(543,y,chain&&!r.go?'ثم '+S.home:r.go?'':'والعودة',86,12)+(r.ext||!(r.from||r.go)?money(357,390,y,r.ext,12):'')});
  f+=money(285,322,570,C.ext)+money(285,322,596,C.int);
  Object.entries(C.nights).forEach(([p,d],k)=>{const y=724+k*Math.min(26,130/Object.keys(C.nights).length);
   f+=T(764,y,nm(p),140)+T(553,y,d.join('، ')+' / '+ +S.month.slice(5),120)+T(469,y,d.length)+money(418,441,y,+S.rate)+money(360,393,y,d.length*S.rate)});
@@ -47,7 +53,7 @@ function sheets(S){const C=calc(S);
  const half=Math.ceil(C.days.length/2),gap=Math.min(26,200/Math.max(half,1));let g='',first=0;
  C.days.forEach((r,k)=>{const L=k>=half,y=(L?175:142)+((L?k-half:k)+.8)*gap,x=L?[417,365,314,144,170,215]:[820,767,714,543,569,616];
   if(!L)first+=r.int;
-  g+=T(x[0],y,short(r.d),0,12)+T(x[1],y,'الإدارة',46,12)+T(x[2],y,nm(r.p),50,12)+money(x[3],x[4],y,r.int,12)+T(x[5],y,'والعودة',0,12)});
+  g+=T(x[0],y,short(r.d),0,12)+T(x[1],y,r.from?nm(r.from):'الإدارة',46,12)+T(x[2],y,nm(r.p),50,12)+money(x[3],x[4],y,r.int,12)+T(x[5],y,r.go?'':r.from?'ثم الإدارة':'والعودة',60,12)});
  g+=money(543,569,404,first)+money(144,170,158,first)+money(144,170,400,C.int)+T(695,575,C.total,0,15)+T(488,575,numberToArabicWords(C.total),250)+T(340,594,S.name,112);
  
  const page=(src,k,h,body)=>`<div class="f51p"><img src="${src}"><svg viewBox="0 0 1000 ${h}" direction="rtl"><g text-anchor="middle" transform="scale(${k})">${body}</g></svg></div>`;
@@ -97,7 +103,7 @@ function decorate(){const t=document.querySelector('#manageInstitutes table');if
  const head=t.querySelector('thead tr');
  if(!head.querySelector('.f51h'))['سفر خارجي','سفر داخلي','مبيت'].forEach(x=>{const th=document.createElement('th');th.className='f51h';th.textContent=x;head.insertBefore(th,head.children[head.querySelectorAll('.f51h').length+3])});
  rows().forEach(tr=>{if(tr.querySelector('[data-field="ext"]'))return;
-  const n=tr.querySelector('[data-field="name"]').value,r=n?(fromInst(n)||DEF[nk(n)]):null,del=tr.lastElementChild;
+  const n=tr.querySelector('[data-field="name"]').value,r=n?rateOf(n,{rates:{}}):null,del=tr.lastElementChild;
   [['ext','number',r?r.e:''],['int','number',r?r.i:''],['stay','checkbox',r&&r.m]].forEach(([f,type,v])=>{const td=document.createElement('td'),el=document.createElement('input');
    el.type=type;el.dataset.field=f;if(type==='checkbox')el.checked=!!v;else{el.min=0;el.value=v;el.style.cssText='width:80px;padding:6px'}td.appendChild(el);tr.insertBefore(td,del)})})}
 const oldRender=window.renderManagementTab,oldAdd=window.addInstituteRow,oldSave=window.saveInstituteManagement;
