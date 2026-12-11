@@ -8,7 +8,9 @@ function calc(S){
   const g=days.slice(k,j+1),max=l=>Math.max(0,...l.map(r=>+r.t.e));
   const w=g.filter(r=>getInstituteAdmin(r.p)==='matrouh'),h=g.filter(r=>getInstituteAdmin(r.p)==='hamam');
   const once=w.length&&h.length?max(w)+max(h):max(g);
-  g.forEach((r,q)=>r.auto=q?0:once);k=j+1}
+  const at=g.findIndex(r=>+r.t.e===max(g));
+  g.forEach((r,q)=>r.auto=q===at?once:0);
+  if(at>0&&getInstituteAdmin(g[0].p)==='dabaa')g[0].auto=g[0].t.e/2;k=j+1}
  const nights={};let ext=0,int=0,n=0;
  days.forEach(r=>{r.ext=r.x===''?r.auto:+r.x;r.int=Math.max(0,r.t.i-r.cut);ext+=r.ext;int+=r.int;if(r.t.m){(nights[r.p]=nights[r.p]||[]).push(+r.d.slice(8));n++}});
  const per=n*S.rate;return{days,nights,ext,int,n,per,total:ext+int+per};
