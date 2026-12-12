@@ -9,7 +9,7 @@ function calc(S){
   const w=g.filter(r=>getInstituteAdmin(r.p)==='matrouh'),h=g.filter(r=>getInstituteAdmin(r.p)==='hamam');
   const once=w.length&&h.length?max(w)+max(h):max(g);
   const at=g.findIndex(r=>+r.t.e===max(g));
-  g.forEach((r,q)=>r.auto=q===at?once:0);
+  g.forEach((r,q)=>{r.auto=q===at?once:0;r.main=q===at});
   if(at>0&&getInstituteAdmin(g[0].p)==='dabaa')g[0].auto=g[0].t.e/2;k=j+1}
  const nights={};let ext=0,int=0,n=0;
  days.forEach(r=>{r.ext=r.x===''?r.auto:+r.x;r.int=Math.max(0,r.t.i-r.cut);ext+=r.ext;int+=r.int;if(r.t.m){(nights[r.p]=nights[r.p]||[]).push(+r.d.slice(8));n++}});
@@ -60,11 +60,24 @@ function sheets(S){const C=calc(S);
  g+=money(543,569,404,first)+money(144,170,158,first)+money(144,170,400,C.int)+T(695,575,C.total,0,15)+T(488,575,numberToArabicWords(C.total),250)+T(340,594,S.name,112);
  
  const page=(src,k,h,body)=>`<div class="f51p"><img src="${src}"><svg viewBox="0 0 1000 ${h}" direction="rtl"><g text-anchor="middle" transform="scale(${k})">${body}</g></svg></div>`;
- const table=(title,k,total,place)=>`<h4>${title}</h4><table><tr><th>التاريخ</th><th>من</th><th>إلى</th><th>العودة</th><th>المبلغ (ج)</th></tr>${C.days.map(r=>`<tr><td>${short(r.d)}</td><td>${esc(r.from?nm(r.from):place)}</td><td>${esc(nm(r.p))}</td><td>${r.go?'—':r.from?'ثم '+esc(place):'والعودة'}</td><td><b>${r[k]||'—'}</b></td></tr>`).join('')}<tr><th colspan="4">الإجمالي</th><th>${total}</th></tr></table>`;
- const sum=`<div class="f51p f51s"><h3>بيان بدلات السفر — ${esc(S.name)} — سجل ${esc(S.reg)} — شهر ${+S.month.slice(5)}/${S.month.slice(0,4)}</h3>${table('أولاً: السفر الخارجي','ext',C.ext,S.home)}${table('ثانياً: السفر الداخلي','int',C.int,'الإدارة')}
- <table><tr><th>خارجي</th><th>داخلي</th><th>المبيت (${C.n} × ${S.rate})</th><th>الإجمالي الكلي</th></tr><tr><td>${C.ext}</td><td>${C.int}</td><td>${C.per}</td><td><b>${C.total}</b></td></tr></table><p>${numberToArabicWords(C.total)}</p></div>`;
+ const table=(title,k,total,place)=>{let rows='',stay=false,back=0;
+  const line=(d,from,to,what,v)=>rows+=`<tr><td>${short(d)}</td><td>${esc(from)}</td><td>${esc(to)}</td><td>${what}</td><td><b>${v||'—'}</b></td></tr>`;
+  C.days.forEach((r,i)=>{const first=!r.from,last=!r.go,from=first?place:nm(r.from),to=nm(r.p);
+   if(first){back=0;stay=false;for(let j=i;;j++){stay=stay||C.days[j].t.m;if(!C.days[j].go)break}}
+   if(!stay){const h=r[k]/2;line(r.d,from,to,'ذهاب',h);line(r.d,to,place,'عودة',r[k]-h);return}
+   let go=r[k];
+   if(k==='ext'&&r.main){go=r.ext/2;back+=r.ext-go}
+   else if(k==='int'&&last){go=first?r.int/2:0;back+=r.int-go}
+   line(r.d,from,to,first?'ذهاب':'انتقال',go);
+   if(last)line(r.d,to,place,'عودة',back)});
+  return `<h4>${title}</h4><table><tr><th>التاريخ</th><th>من</th><th>إلى</th><th>البيان</th><th>المبلغ (ج)</th></tr>${rows}<tr><th colspan="4">الإجمالي</th><th>${total}</th></tr></table>`};
+ const hd=`<h3>بيان بدلات السفر — ${esc(S.name)} — سجل ${esc(S.reg)} — شهر ${+S.month.slice(5)}/${S.month.slice(0,4)}</h3>`;
+ const nightRows=C.days.filter(r=>r.t.m).map(r=>`<tr><td>${short(r.d)}</td><td>${esc(nm(r.p))}</td><td><b>${S.rate}</b></td></tr>`).join('');
+ const nightT=`<h4>ثالثاً: المبيت (${C.n} ليلة × ${S.rate})</h4><table><tr><th>تاريخ المبيت</th><th>مكان المبيت</th><th>المبلغ (ج)</th></tr>${nightRows||'<tr><td colspan="3">لا يوجد مبيت</td></tr>'}<tr><th colspan="2">الإجمالي</th><th>${C.per}</th></tr></table>`;
+ const sum=`<div class="f51p f51s">${hd}${table('أولاً: السفر الخارجي','ext',C.ext,S.home)}</div><div class="f51p f51s">${hd}${table('ثانياً: السفر الداخلي','int',C.int,'الإدارة')}${nightT}
+ <table><tr><th>خارجي</th><th>داخلي</th><th>المبيت</th><th>الإجمالي الكلي</th></tr><tr><td>${C.ext}</td><td>${C.int}</td><td>${C.per}</td><td><b>${C.total}</b></td></tr></table><p>${numberToArabicWords(C.total)}</p></div>`;
  return page(BG[0],1.057,1361,f)+page(BG[1],1.0707,1379,g)+sum}
-const CSS='.f51p{position:relative;max-width:204mm;margin:0 auto 12px}.f51p img{width:100%;display:block}.f51p svg{position:absolute;inset:0;width:100%;height:100%}.f51p text{font-weight:bold;font-family:Arial}.f51s{direction:rtl;background:#fff;color:#000;font:11px/1.15 Arial;text-align:center;box-sizing:border-box}.f51s h3{font-size:14px;margin:4px}.f51s h4{font-size:13px;margin:6px}.f51s table{width:96%;margin:0 auto 6px;border-collapse:collapse}.f51s th,.f51s td{border:1px solid #000;padding:0 4px;text-align:center}.f51s th{background:#eee}.f51s p{margin:2px;font-weight:bold}';
+const CSS='.f51p{position:relative;max-width:204mm;margin:0 auto 12px}.f51p img{width:100%;display:block}.f51p svg{position:absolute;inset:0;width:100%;height:100%}.f51p text{font-weight:bold;font-family:Arial}.f51s{direction:rtl;background:#fff;color:#000;font:11px/1.15 Arial;text-align:center;box-sizing:border-box}.f51s h3{font-size:14px;margin:4px}.f51s h4{font-size:13px;margin:6px}.f51s table{break-inside:avoid;width:96%;margin:0 auto 6px;border-collapse:collapse}.f51s th,.f51s td{border:1px solid #000;padding:0 4px;text-align:center}.f51s th{background:#eee}.f51s p{margin:2px;font-weight:bold}';
 const sel=()=>O._sel=O._sel||[];
 const keepSel=()=>{try{localStorage.setItem(KEY,JSON.stringify(O))}catch(e){}};
 function picker(){return `<div class="feature-box"><div class="feature-actions"><button class="btn btn-secondary" data-all="1">تحديد الكل</button><button class="btn btn-secondary" data-all="0">إلغاء التحديد</button></div><div class="feature-list">${SUPERVISORS.map(s=>`<label class="feature-item"><input type="checkbox" data-sel="${s.id}" ${sel().includes(s.id)?'checked':''}> ${esc(s.name)}</label>`).join('')}</div></div>`}
