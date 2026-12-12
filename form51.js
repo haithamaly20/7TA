@@ -45,20 +45,6 @@ function sheets(S){const C=calc(S);
  const T=(x,y,v,w=0,z=13)=>`<text x="${x}" y="${y}" font-size="${z}" ${w&&String(v).length*z*.5>w?`textLength="${w}" lengthAdjust="spacingAndGlyphs"`:''}>${esc(v)}</text>`;
  const money=(g,q,y,v,z)=>T(g,y,Math.floor(v),0,z)+(Math.round(v*100)%100?T(q,y,Math.round(v*100)%100,0,z):'');
  const nm=s=>s.replace(/\s*\(.*\)/,'');
-  const step=Math.min(26,232/C.days.length);
- let f=T(692,91,S.dept,180)+T(345,91,S.name+' - '+S.job,225,15)+T(278,114,S.home)+T(278,154,'سجل '+S.reg);
- C.days.forEach((r,k)=>{const y=292+(k+.85)*step,chain=r.from&&r.t.m;
-  f+=T(805,y,short(r.d),0,12)+T(683,y,nm(chain?r.from:S.home),58,12)+T(620,y,nm(r.p),60,12)+T(543,y,chain&&!r.go?'ثم '+S.home:r.go?'':'والعودة',86,12)+(r.ext||!(r.from||r.go)?money(357,390,y,r.ext,12):'')});
- f+=money(285,322,570,C.ext)+money(285,322,596,C.int);
- Object.entries(C.nights).forEach(([p,d],k)=>{const y=724+k*Math.min(26,130/Object.keys(C.nights).length);
-  f+=T(764,y,nm(p),140)+T(553,y,d.join('، ')+' / '+ +S.month.slice(5),120)+T(469,y,d.length)+money(418,441,y,+S.rate)+money(360,393,y,d.length*S.rate)});
- f+=money(285,322,857,C.per)+money(285,322,908,C.total,15)+T(162,724,'لم أستخدم استراحة',190)+T(162,750,'أو مواصلة حكومية',190)+T(162,802,S.name,190)+T(141,1192,S.name,132)+T(141,1222,'عبد الستار يادم',132);
- const half=Math.ceil(C.days.length/2),gap=Math.min(26,200/Math.max(half,1));let g='',first=0;
- C.days.forEach((r,k)=>{const L=k>=half,y=(L?175:142)+((L?k-half:k)+.8)*gap,x=L?[417,365,314,144,170,215]:[820,767,714,543,569,616];
-  if(!L)first+=r.int;
-  g+=T(x[0],y,short(r.d),0,12)+T(x[1],y,r.from?nm(r.from):'الإدارة',46,12)+T(x[2],y,nm(r.p),50,12)+money(x[3],x[4],y,r.int,12)+T(x[5],y,r.go?'':r.from?'ثم الإدارة':'والعودة',60,12)});
- g+=money(543,569,404,first)+money(144,170,158,first)+money(144,170,400,C.int)+T(695,575,C.total,0,15)+T(488,575,numberToArabicWords(C.total),250)+T(340,594,S.name,112);
- 
  const page=(src,k,h,body)=>`<div class="f51p"><img src="${src}"><svg viewBox="0 0 1000 ${h}" direction="rtl"><g text-anchor="middle" transform="scale(${k})">${body}</g></svg></div>`;
  const table=(title,k,total,place)=>{let rows='',stay=false,back=0;
   const line=(d,from,to,what,v)=>rows+=`<tr><td>${short(d)}</td><td>${esc(from)}</td><td>${esc(to)}</td><td>${what}</td><td><b>${v||'—'}</b></td></tr>`;
@@ -76,7 +62,33 @@ function sheets(S){const C=calc(S);
  const nightT=`<h4>ثالثاً: المبيت (${C.n} ليلة × ${S.rate})</h4><table><tr><th>تاريخ المبيت</th><th>مكان المبيت</th><th>المبلغ (ج)</th></tr>${nightRows||'<tr><td colspan="3">لا يوجد مبيت</td></tr>'}<tr><th colspan="2">الإجمالي</th><th>${C.per}</th></tr></table>`;
  const sum=`<div class="f51p f51s">${hd}${table('أولاً: السفر الخارجي','ext',C.ext,S.home)}</div><div class="f51p f51s">${hd}${table('ثانياً: السفر الداخلي','int',C.int,'الإدارة')}${nightT}
  <table><tr><th>خارجي</th><th>داخلي</th><th>المبيت</th><th>الإجمالي الكلي</th></tr><tr><td>${C.ext}</td><td>${C.int}</td><td>${C.per}</td><td><b>${C.total}</b></td></tr></table><p>${numberToArabicWords(C.total)}</p></div>`;
- return page(BG[0],1.057,1361,f)+page(BG[1],1.0707,1379,g)+sum}
+ const legs=[];{let stay=false,bE=0,bI=0;
+  C.days.forEach((r,i)=>{const first=!r.from,last=!r.go,fr=first?null:nm(r.from),to=nm(r.p);
+   if(first){bE=bI=0;stay=false;for(let j=i;;j++){stay=stay||C.days[j].t.m;if(!C.days[j].go)break}}
+   if(!stay){const e=r.ext/2,n=r.int/2;legs.push({d:r.d,fr,to,w:'ذهاب',e,n},{d:r.d,fr:to,to:null,w:'عودة',e:r.ext-e,n:r.int-n});return}
+   let ge=r.ext,gi=r.int;if(r.main){ge=r.ext/2;bE+=r.ext-ge}if(last){gi=first?r.int/2:0;bI+=r.int-gi}
+   legs.push({d:r.d,fr,to,w:first?'ذهاب':'انتقال',e:ge,n:gi});if(last)legs.push({d:r.d,fr:to,to:null,w:'عودة',e:bE,n:bI})})}
+ const CAP=18,chunks=[];let cur=[];
+ legs.forEach(l=>{if(cur.length>=CAP&&l.d!==cur[cur.length-1].d){chunks.push(cur);cur=[]}cur.push(l)});if(cur.length)chunks.push(cur);
+ const sumOf=(a,k)=>a.reduce((q,l)=>q+l[k],0),amt=(x,q,y,v,z)=>v?money(x,q,y,v,z):T(x,y,'—',0,z);
+ const sheetsHtml=chunks.map((ch,ci)=>{const fin=ci===chunks.length-1,E=sumOf(ch,'e'),N=sumOf(ch,'n'),step=Math.min(26,232/ch.length);
+  let f=T(692,91,S.dept,180)+T(345,91,S.name+' - '+S.job,225,15)+T(278,114,S.home)+T(278,154,'سجل '+S.reg);
+  ch.forEach((l,k)=>{const y=292+(k+.85)*step;
+   f+=T(805,y,short(l.d),0,12)+T(683,y,l.fr||S.home,58,12)+T(620,y,l.to||S.home,60,12)+T(543,y,l.w,86,12)+amt(357,390,y,l.e,12)});
+  f+=money(285,322,570,E)+money(285,322,596,N);
+  if(fin){Object.entries(C.nights).forEach(([p,d],k)=>{const y=724+k*Math.min(26,130/Object.keys(C.nights).length);
+   f+=T(764,y,nm(p),140)+T(553,y,d.join('، ')+' / '+ +S.month.slice(5),120)+T(469,y,d.length)+money(418,441,y,+S.rate)+money(360,393,y,d.length*S.rate)});
+   f+=money(285,322,857,C.per)+money(285,322,908,C.total,15)+T(162,724,'لم أستخدم استراحة',190)+T(162,750,'أو مواصلة حكومية',190)+T(162,802,S.name,190)}
+  else f+=T(285,908,'تابع في الورقة التالية',150,13);
+  f+=T(141,1192,S.name,132)+T(141,1222,'عبد الستار يادم',132);
+  let g='';const half=Math.ceil(ch.length/2),gap=Math.min(26,200/Math.max(half,1));let first=0;
+  ch.forEach((l,k)=>{const L=k>=half,y=(L?175:142)+((L?k-half:k)+.8)*gap,x=L?[417,365,314,144,170,215]:[820,767,714,543,569,616];
+   if(!L)first+=l.n;
+   g+=T(x[0],y,short(l.d),0,12)+T(x[1],y,l.fr||'الإدارة',46,12)+T(x[2],y,l.to||'الإدارة',50,12)+amt(x[3],x[4],y,l.n,12)+T(x[5],y,l.w,60,12)});
+  g+=money(543,569,404,first)+money(144,170,158,first)+money(144,170,400,N)+T(340,594,S.name,112);
+  if(fin)g+=T(695,575,C.total,0,15)+T(488,575,numberToArabicWords(C.total),250);
+  return page(BG[0],1.057,1361,f)+page(BG[1],1.0707,1379,g)}).join('');
+ return sheetsHtml+sum}
 const CSS='.f51p{position:relative;max-width:204mm;margin:0 auto 12px}.f51p img{width:100%;display:block}.f51p svg{position:absolute;inset:0;width:100%;height:100%}.f51p text{font-weight:bold;font-family:Arial}.f51s{direction:rtl;background:#fff;color:#000;font:11px/1.15 Arial;text-align:center;box-sizing:border-box}.f51s h3{font-size:14px;margin:4px}.f51s h4{font-size:13px;margin:6px}.f51s table{break-inside:avoid;width:96%;margin:0 auto 6px;border-collapse:collapse}.f51s th,.f51s td{border:1px solid #000;padding:0 4px;text-align:center}.f51s th{background:#eee}.f51s p{margin:2px;font-weight:bold}';
 const sel=()=>O._sel=O._sel||[];
 const keepSel=()=>{try{localStorage.setItem(KEY,JSON.stringify(O))}catch(e){}};
