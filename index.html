@@ -3433,8 +3433,10 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
   var RNAME_DEFAULT = 'حافز الصفوف الاولى ( للموجهين )';
   var ISSUER_DEFAULT = 'ادارة الضبعة';
 
+  var DOUBLE_SELF_MONTH_MAP = { 11: 12, 3: 4 }; // تعويض نقص أيام العمل: نوفمبر يمثّل (نوفمبر+ديسمبر) بزياراته ×2، ومارس يمثّل (مارس+أبريل) بزياراته ×2
+
   function blank() {
-    return { ids: null, custom: [], edits: {}, visits: {}, amountOv: {}, monthOv: {}, periodOv: {}, eduOv: '', rate: RATE_DEFAULT, rname: RNAME_DEFAULT, issuer: ISSUER_DEFAULT };
+    return { ids: null, custom: [], edits: {}, visits: {}, amountOv: {}, monthOv: {}, periodOv: {}, eduOv: '', rate: RATE_DEFAULT, rname: RNAME_DEFAULT, issuer: ISSUER_DEFAULT, singleMonthIds: {} };
   }
   var st = blank();
   try {
@@ -3448,7 +3450,11 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
   function esc(v) { return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
   function pad(n) { return (n < 10 ? '0' : '') + n; }
   function mk() { return currentYear + '_' + currentMonth; }
-  function autoMonth() { return MONTHS_AR[currentMonth - 1] + ' ' + currentYear; }
+  function autoMonth() {
+    var pm = DOUBLE_SELF_MONTH_MAP[currentMonth];
+    if (pm) return MONTHS_AR[currentMonth - 1] + ' و ' + MONTHS_AR[pm - 1] + ' ' + currentYear;
+    return MONTHS_AR[currentMonth - 1] + ' ' + currentYear;
+  }
   function monthTxt() { var o = st.monthOv[mk()]; return o ? o : autoMonth(); }
   function eduTxt() { return st.eduOv || EDU_DEFAULT; }
   function autoFrom() { return currentYear + '-' + pad(currentMonth) + '-01'; }
@@ -3464,10 +3470,23 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
     return base ? Object.assign({}, base, st.edits[id] || {}) : null;
   }
   function list() { return st.ids.map(find).filter(Boolean); }
+  function groupList() { return list().filter(function (s) { return !isSingleMonth(s.id); }); }
+  function singleList() { return list().filter(function (s) { return isSingleMonth(s.id); }); }
+  function isSingleMonth(id) { return !!(st.singleMonthIds[mk()] && st.singleMonthIds[mk()][id]); }
+  function toggleSingleMonth(id, val) {
+    st.singleMonthIds[mk()] = st.singleMonthIds[mk()] || {};
+    if (val) st.singleMonthIds[mk()][id] = true; else delete st.singleMonthIds[mk()][id];
+    save();
+  }
+  function visitMultiplier(id) {
+    var pm = DOUBLE_SELF_MONTH_MAP[currentMonth];
+    if (!pm) return 1;
+    return isSingleMonth(id) ? 1 : 2;
+  }
   function autoVisits(id) {
     var n = 0;
     for (var d in currentPlan) { var v = currentPlan[d] && currentPlan[d][id]; if (v && !isLeave(v)) n++; }
-    return n;
+    return n * visitMultiplier(id);
   }
   function visitsOf(id) {
     var o = (st.visits[mk()] || {})[id];
@@ -3478,9 +3497,9 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
     if (hasAmtOv(id)) return Number(st.amountOv[mk()][id]);
     return Math.round(visitsOf(id) * rate() * 100) / 100;
   }
-  function sums() {
+  function sums(arr) {
     var v = 0, r = 0;
-    list().forEach(function (s) { v += visitsOf(s.id); r += rewardOf(s.id); });
+    (arr || list()).forEach(function (s) { v += visitsOf(s.id); r += rewardOf(s.id); });
     return { v: v, r: Math.round(r * 100) / 100 };
   }
 
@@ -3497,11 +3516,12 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
     var p = letterParas(tag(mode, 'hz-month', monthTxt()), tag(mode, 'hz-edu', eduTxt()));
     return '<p>' + p[0] + '</p><p>' + p[1] + '</p><p class="hz-center">' + p[2] + '</p><p>' + p[3] + '</p>';
   }
-  function formHead(mode) {
+  function formHead(mode, monthOverride) {
+    var mLabel = monthOverride || monthTxt();
     return '<div class="hz-small">قسم الاستحقاقات</div>' +
       '<div class="hz-title">نموذج إدخال مكافأة قيمة</div>' +
       '<p>اسم المراجع/ ........................................ &nbsp;&nbsp; جهة الصرف المراجع/ ........................................</p>' +
-      '<p>اسم المكافأة/ ' + tag(mode, 'hz-rname', st.rname) + ' عن شهر ' + tag(mode, 'hz-month', monthTxt()) + 'م</p>' +
+      '<p>اسم المكافأة/ ' + tag(mode, 'hz-rname', st.rname) + ' عن شهر ' + tag(mode, 'hz-month', mLabel) + 'م</p>' +
       '<p>جهة الصرف/ ' + tag(mode, 'hz-issuer', st.issuer) + '</p>' +
       '<p>فترة الحافز: من ' + tag(mode, 'hz-from', fmtD(fromD())) + ' إلى ' + tag(mode, 'hz-to', fmtD(toD())) + '</p>';
   }
@@ -3509,9 +3529,11 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
   function render() {
     var box = document.getElementById('hafezBody');
     if (!box) return;
-    var L = list();
+    var groupArr = groupList();
+    var singleArr = singleList();
+    var L = groupArr;
     var avail = SUPERVISORS.filter(function (s) { return st.ids.indexOf(s.id) < 0; });
-    var sm = sums();
+    var sm = sums(groupArr);
     var h = '';
 
     h += '<div class="hz-cards">' +
@@ -3519,6 +3541,12 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
       '<div class="hz-card"><div class="hz-lbl">عدد الموجهين</div><div class="hz-val">' + L.length + '</div></div>' +
       '<div class="hz-card"><div class="hz-lbl">إجمالي الزيارات</div><div class="hz-val" id="hzInfoV">' + sm.v + '</div></div>' +
       '<div class="hz-card"><div class="hz-lbl">إجمالي المكافآت</div><div class="hz-val" id="hzInfoR">' + sm.r + ' ج.م</div></div></div>';
+
+    if (DOUBLE_SELF_MONTH_MAP[currentMonth]) {
+      h += '<p style="text-align:center;color:#2c5f8d;font-weight:bold;background:#eef2f7;border:1px solid #d7e0ec;padding:10px;border-radius:10px;margin-bottom:12px;">' +
+        'ملاحظة: نظراً لنقص أيام العمل، يمثل هذا التقرير شهرين معاً (' + esc(monthTxt()) + ')، وتُحسب زيارات كل موجه مضاعفة (× 2) تلقائياً. لاستثناء موجه معيّن واحتساب زياراته لشهر واحد فقط بتقرير منفصل، فعّل خانة «شهر واحد فقط؟» في جدوله أدناه.' +
+        '</p>';
+    }
 
     h += '<div class="hz-settings">' +
       '<div class="hz-set"><label>الشهر في الخطاب</label><input type="text" id="hzMonth" value="' + esc(monthTxt()) + '"></div>' +
@@ -3557,18 +3585,35 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
       '</table><div class="hz-sign"><span>المختص</span><span>مدير الإدارة</span></div></div>';
 
     h += '<div class="hz-page">' + formHead('screen') +
-      '<table><tr><th style="width:120px">رقم السجل</th><th>اسم الموجه</th><th style="width:130px">التخصص</th><th style="width:100px">عدد الزيارات</th><th style="width:130px">المكافأة (× <span id="hzRateLbl">' + rate() + '</span>)</th><th style="width:80px"></th></tr>' +
+      '<table><tr><th style="width:120px">رقم السجل</th><th>اسم الموجه</th><th style="width:130px">التخصص</th><th style="width:100px">عدد الزيارات</th><th style="width:100px">شهر واحد فقط؟</th><th style="width:130px">المكافأة (× <span id="hzRateLbl">' + rate() + '</span>)</th><th style="width:80px"></th></tr>' +
       (L.length ? L.map(function (s) {
         var id = esc(s.id);
         return '<tr><td><input type="text" data-hz-f="recordNumber" data-id="' + id + '" value="' + esc(s.recordNumber) + '"></td>' +
           '<td><input type="text" data-hz-f="name" data-id="' + id + '" value="' + esc(s.name) + '"></td>' +
           '<td><input type="text" data-hz-f="specialty" data-id="' + id + '" value="' + esc(s.specialty) + '"></td>' +
           '<td><input type="number" min="0" data-hz-visits="' + id + '" value="' + visitsOf(s.id) + '"></td>' +
+          '<td style="text-align:center;"><input type="checkbox" data-hz-single="' + id + '" title="استثنِ هذا الموجه من المضاعفة واعمل له تقريراً منفصلاً"></td>' +
           '<td><input type="number" min="0" data-hz-amt="' + id + '" value="' + rewardOf(s.id) + '"></td>' +
           '<td><button class="hz-rs" data-hz="resetamt" data-id="' + id + '" title="رجوع للحساب التلقائي">↺</button><button class="hz-x" data-hz="del" data-id="' + id + '" title="حذف من الجدول">×</button></td></tr>';
-      }).join('') : '<tr><td colspan="6">لا يوجد موجهون في الجدول</td></tr>') +
-      '<tr><th colspan="3">المجموع</th><th id="hzSumV">' + sm.v + '</th><th id="hzSumR">' + sm.r + '</th><th></th></tr></table>' +
+      }).join('') : '<tr><td colspan="7">لا يوجد موجهون في الجدول</td></tr>') +
+      '<tr><th colspan="3">المجموع</th><th id="hzSumV">' + sm.v + '</th><th></th><th id="hzSumR">' + sm.r + '</th><th></th></tr></table>' +
       '<div class="hz-sign"><span>المراجع</span><span>رئيس القسم</span><span>مدير شئون العاملين</span><span>يعتمد رئيس الإدارة المركزية</span></div></div>';
+    if (singleArr.length) {
+      h += '<div class="hz-page" style="background:#fffdf5;">' +
+        '<div class="hz-title" style="margin-bottom:14px;">تقارير فردية منفصلة (شهر واحد فقط - بدون مضاعفة)</div>' +
+        singleArr.map(function (s) {
+          return '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;border:1px solid #eee;border-radius:8px;padding:10px 14px;margin-bottom:8px;">' +
+            '<div><b>' + esc(s.name) + '</b> — ' + esc(s.specialty) + ' — سجل ' + esc(s.recordNumber) +
+            ' — الزيارات: ' + visitsOf(s.id) + ' — المكافأة: ' + rewardOf(s.id) + ' ج.م</div>' +
+            '<div style="display:flex;align-items:center;gap:10px;">' +
+            '<label style="font-size:12px;display:flex;align-items:center;gap:4px;cursor:pointer;">' +
+            '<input type="checkbox" data-hz-single="' + esc(s.id) + '" checked> شهر واحد فقط' +
+            '</label>' +
+            '<button data-hz="printsolo" data-id="' + esc(s.id) + '" style="padding:7px 14px;border:none;border-radius:8px;background:#9b59b6;color:#fff;font-weight:bold;cursor:pointer;">طباعة تقريره المنفصل</button>' +
+            '</div></div>';
+        }).join('') +
+        '</div>';
+    }
     box.innerHTML = h;
   }
 
@@ -3617,6 +3662,38 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
     var L = list();
     if (!L.length) { alert('لا يوجد موجهون في الجدول'); return; }
     openPrintWindow(buildPrint(L));
+  }
+  function buildSoloPrint(sup) {
+    var monthLabel = MONTHS_AR[currentMonth - 1] + ' ' + currentYear;
+    var v = visitsOf(sup.id), r = rewardOf(sup.id);
+    var lp = letterParas(monthLabel, eduTxt());
+    var css = '@page{size:A4 portrait;margin:12mm}html,body{margin:0;padding:0}' +
+      'body{font-family:Arial,Tahoma,sans-serif;direction:rtl;color:#000;font-size:14px;line-height:1.9}' +
+      '.page{page-break-after:always}.page:last-child{page-break-after:auto}' +
+      '.org{font-size:13px;font-weight:bold;line-height:1.6;margin-bottom:10px}' +
+      '.hz-center{text-align:center}.hz-bold{font-weight:bold;font-size:15px;margin-bottom:8px}' +
+      'p{margin:6px 0;text-align:justify;font-weight:bold}p.hz-center{text-align:center}' +
+      '.hz-small{font-size:12px;font-weight:bold}.hz-title{text-align:center;font-size:18px;font-weight:bold;margin:10px 0}' +
+      'table{width:100%;border-collapse:collapse;margin:10px 0}' +
+      'th,td{border:1px solid #000;padding:4px 6px;text-align:center;font-size:13px;height:9mm}th{background:#eee}' +
+      '.sign{display:flex;justify-content:space-between;margin-top:22px;font-size:13px;font-weight:bold}';
+    var p1 = '<div class="page"><div class="org">الأزهر الشريف<br>الإدارة المركزية لمنطقة مطروح الأزهرية<br>إدارة الضبعة التعليمية</div>' +
+      '<div class="hz-center hz-bold">السيد صاحب الفضيلة / رئيس الإدارة المركزية لمنطقة مطروح الأزهرية<br>السلام عليكم و رحمة الله و بركاته</div>' +
+      '<p>' + lp[0] + '</p><p>' + lp[1] + '</p><p class="hz-center">' + lp[2] + '</p><p>' + lp[3] + '</p>' +
+      '<table><tr><th style="width:8%">م</th><th style="width:22%">رقم السجل</th><th>الاسم</th><th style="width:22%">التخصص</th></tr>' +
+      '<tr><td>1</td><td>' + esc(sup.recordNumber) + '</td><td>' + esc(sup.name) + '</td><td>' + esc(sup.specialty) + '</td></tr>' +
+      '</table><div class="sign"><span>المختص</span><span>مدير الإدارة</span></div></div>';
+    var p2 = '<div class="page">' + formHead('print', monthLabel) +
+      '<table><tr><th style="width:17%">رقم السجل</th><th>اسم الموجه</th><th style="width:18%">التخصص</th><th style="width:12%">عدد الزيارات</th><th style="width:15%">المكافأة</th></tr>' +
+      '<tr><td>' + esc(sup.recordNumber) + '</td><td>' + esc(sup.name) + '</td><td>' + esc(sup.specialty) + '</td><td>' + v + '</td><td>' + r + '</td></tr>' +
+      '<tr><th colspan="3">المجموع</th><th>' + v + '</th><th>' + r + '</th></tr></table>' +
+      '<div class="sign"><span>المراجع</span><span>رئيس القسم</span><span>مدير شئون العاملين</span><span>يعتمد رئيس الإدارة المركزية</span></div></div>';
+    return '<!DOCTYPE html><html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>الحافز - ' + esc(sup.name) + ' - ' + esc(monthLabel) + '</title><style>' + css + '</style></head><body>' + p1 + p2 + '</body></html>';
+  }
+  function printSoloHafez(id) {
+    var sup = find(id);
+    if (!sup) { alert('الموجه غير موجود'); return; }
+    openPrintWindow(buildSoloPrint(sup));
   }
 
   function exportHafez() {
@@ -3698,6 +3775,10 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
       printHafez();
     } else if (a === 'export') {
       exportHafez();
+    } else if (a === 'printsolo') {
+      var soloSup = find(id);
+      if (!soloSup) { alert('الموجه غير موجود'); return; }
+      openPrintWindow(buildSoloPrint(soloSup));
     }
   });
 
@@ -3745,6 +3826,10 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
       st.amountOv[k] = st.amountOv[k] || {};
       if (t.value === '') delete st.amountOv[k][aid]; else st.amountOv[k][aid] = t.value;
       save(); refreshTotals();
+    } else if (t.hasAttribute('data-hz-single')) {
+      var sid = t.getAttribute('data-hz-single');
+      toggleSingleMonth(sid, t.checked);
+      render();
     }
   });
 
