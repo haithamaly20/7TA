@@ -3436,7 +3436,7 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
   var DOUBLE_SELF_MONTH_MAP = { 11: 12, 3: 4 }; // تعويض نقص أيام العمل: نوفمبر يمثّل (نوفمبر+ديسمبر) بزياراته ×2، ومارس يمثّل (مارس+أبريل) بزياراته ×2
 
   function blank() {
-    return { ids: null, custom: [], edits: {}, visits: {}, amountOv: {}, monthOv: {}, periodOv: {}, eduOv: '', rate: RATE_DEFAULT, rname: RNAME_DEFAULT, issuer: ISSUER_DEFAULT, singleMonthIds: {} };
+    return { ids: null, custom: [], edits: {}, visits: {}, amountOv: {}, monthOv: {}, periodOv: {}, eduOv: '', rate: RATE_DEFAULT, rname: RNAME_DEFAULT, issuer: ISSUER_DEFAULT, singleMonthIds: {}, soloMonthOv: {} };
   }
   var st = blank();
   try {
@@ -3457,6 +3457,10 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
   }
   function monthTxt() { var o = st.monthOv[mk()]; return o ? o : autoMonth(); }
   function eduTxt() { return st.eduOv || EDU_DEFAULT; }
+  function soloMonthLabel(id) {
+    var ov = (st.soloMonthOv[mk()] || {})[id];
+    return (ov !== undefined && ov !== '') ? ov : (MONTHS_AR[currentMonth - 1] + ' ' + currentYear);
+  }
   function autoFrom() { return currentYear + '-' + pad(currentMonth) + '-01'; }
   function autoTo() { return currentYear + '-' + pad(currentMonth) + '-' + pad(new Date(currentYear, currentMonth, 0).getDate()); }
   function pOv() { return st.periodOv[mk()] || {}; }
@@ -3603,9 +3607,11 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
         '<div class="hz-title" style="margin-bottom:14px;">تقارير فردية منفصلة (شهر واحد فقط - بدون مضاعفة)</div>' +
         singleArr.map(function (s) {
           return '<div style="display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;border:1px solid #eee;border-radius:8px;padding:10px 14px;margin-bottom:8px;">' +
-            '<div><b>' + esc(s.name) + '</b> — ' + esc(s.specialty) + ' — سجل ' + esc(s.recordNumber) +
-            ' — الزيارات: ' + visitsOf(s.id) + ' — المكافأة: ' + rewardOf(s.id) + ' ج.م</div>' +
-            '<div style="display:flex;align-items:center;gap:10px;">' +
+            '<div><b>' + esc(s.name) + '</b> — ' + esc(s.specialty) + ' — سجل ' + esc(s.recordNumber) + '</div>' +
+            '<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">' +
+            '<label style="font-size:12px;display:flex;align-items:center;gap:4px;">الزيارات: <input type="number" min="0" data-hz-visits="' + esc(s.id) + '" value="' + visitsOf(s.id) + '" style="width:65px;padding:4px;border:1px solid #ddd;border-radius:6px;"></label>' +
+            '<label style="font-size:12px;">المكافأة: <span data-hz-amt-view="' + esc(s.id) + '">' + rewardOf(s.id) + '</span> ج.م</label>' +
+            '<label style="font-size:12px;display:flex;align-items:center;gap:4px;">الشهر: <input type="text" data-hz-solomonth="' + esc(s.id) + '" value="' + esc(soloMonthLabel(s.id)) + '" style="width:130px;padding:4px;border:1px solid #ddd;border-radius:6px;"></label>' +
             '<label style="font-size:12px;display:flex;align-items:center;gap:4px;cursor:pointer;">' +
             '<input type="checkbox" data-hz-single="' + esc(s.id) + '" checked> شهر واحد فقط' +
             '</label>' +
@@ -3664,7 +3670,7 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
     openPrintWindow(buildPrint(L));
   }
   function buildSoloPrint(sup) {
-    var monthLabel = MONTHS_AR[currentMonth - 1] + ' ' + currentYear;
+    var monthLabel = soloMonthLabel(sup.id);
     var v = visitsOf(sup.id), r = rewardOf(sup.id);
     var lp = letterParas(monthLabel, eduTxt());
     var css = '@page{size:A4 portrait;margin:12mm}html,body{margin:0;padding:0}' +
@@ -3820,6 +3826,8 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
       save();
       var ai = document.querySelector('[data-hz-amt="' + vid + '"]');
       if (ai && !hasAmtOv(vid)) ai.value = rewardOf(vid);
+      var av = document.querySelector('[data-hz-amt-view="' + vid + '"]');
+      if (av && !hasAmtOv(vid)) av.textContent = rewardOf(vid);
       refreshTotals();
     } else if (t.hasAttribute('data-hz-amt')) {
       var aid = t.getAttribute('data-hz-amt');
@@ -3830,6 +3838,11 @@ if (_plBadge) { _plBadge.addEventListener('click', function() { runPrintTest(); 
       var sid = t.getAttribute('data-hz-single');
       toggleSingleMonth(sid, t.checked);
       render();
+    } else if (t.hasAttribute('data-hz-solomonth')) {
+      var mid = t.getAttribute('data-hz-solomonth');
+      st.soloMonthOv[k] = st.soloMonthOv[k] || {};
+      if (t.value === '') delete st.soloMonthOv[k][mid]; else st.soloMonthOv[k][mid] = t.value;
+      save();
     }
   });
 
